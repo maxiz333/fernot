@@ -1,7 +1,7 @@
 "use client"
 
 import { useState } from "react"
-import { useStore, type Slip } from "@/lib/store"
+import { useStore, isWorkflowClosed, type Slip } from "@/lib/store"
 import { cn } from "@/lib/utils"
 import {
   Plus,
@@ -64,9 +64,10 @@ function groupSlipsByDate(slips: Slip[]) {
 
 interface SidebarProps {
   onSlipSelect?: () => void
+  onShelfSelect?: () => void
 }
 
-export function Sidebar({ onSlipSelect }: SidebarProps) {
+export function Sidebar({ onSlipSelect, onShelfSelect }: SidebarProps) {
   const {
     shelves,
     slips,
@@ -77,6 +78,8 @@ export function Sidebar({ onSlipSelect }: SidebarProps) {
     addShelf,
     addSlip,
     getSlipsByShelf,
+    slipStatuses,
+    orderProgress,
   } = useStore()
 
   const [newShelfName, setNewShelfName] = useState("")
@@ -114,7 +117,7 @@ export function Sidebar({ onSlipSelect }: SidebarProps) {
 
   const handleAddShelf = () => {
     if (newShelfName.trim()) {
-      addShelf(newShelfName.trim())
+      addShelf(newShelfName.trim(), selectedEmoji)
       setNewShelfName("")
       setSelectedEmoji("📁")
       setIsDialogOpen(false)
@@ -134,21 +137,21 @@ export function Sidebar({ onSlipSelect }: SidebarProps) {
     onSlipSelect?.()
   }
 
-  const getSlipCount = (shelfId: string) => {
-    return slips.filter((s) => s.shelfId === shelfId).length
-  }
+  const isVisibleInSidebar = (slip: Slip) => !isWorkflowClosed(slip, slipStatuses, orderProgress)
+  const getSlipCount = (shelfId: string) => getSlipsByShelf(shelfId).filter(isVisibleInSidebar).length
+  const personalShelves = shelves.filter((shelf) => !["preventivi", "ordini", "clienti"].includes(shelf.id))
 
   const getShelfEmoji = (icon: string) => {
-    return shelfEmojis[icon] || "📁"
+    return shelfEmojis[icon] || icon || "📁"
   }
 
   return (
-    <aside className="flex h-full w-full flex-col bg-sidebar border-r border-sidebar-border">
+    <aside className="flex h-full w-full min-w-0 flex-col overflow-x-hidden border-r border-sidebar-border bg-sidebar">
       {/* Header */}
       <div className="flex items-center justify-between border-b border-sidebar-border px-4 py-4 bg-gradient-to-r from-sidebar-primary/10 to-transparent">
         <div className="flex items-center gap-2">
           <span className="text-xl">🗄️</span>
-          <h2 className="text-sm font-bold text-sidebar-foreground">Scaffali</h2>
+          <h2 className="text-sm font-bold text-sidebar-foreground">Scaffali personali</h2>
         </div>
         <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
           <DialogTrigger asChild>
@@ -172,7 +175,10 @@ export function Sidebar({ onSlipSelect }: SidebarProps) {
                 {defaultEmojis.map((emoji) => (
                   <button
                     key={emoji}
+                    type="button"
                     onClick={() => setSelectedEmoji(emoji)}
+                    aria-label={`Icona ${emoji}`}
+                    aria-pressed={selectedEmoji === emoji}
                     className={cn(
                       "h-10 w-10 rounded-lg text-xl transition-all",
                       selectedEmoji === emoji
@@ -204,29 +210,11 @@ export function Sidebar({ onSlipSelect }: SidebarProps) {
       </div>
 
       {/* Shelves List */}
-      <div className="flex-1 overflow-y-auto py-3">
-        {/* All Slips Option */}
-        <button
-          onClick={() => setActiveSidebarShelf(null)}
-          className={cn(
-            "flex w-full items-center gap-3 px-4 py-3 text-left text-sm transition-all rounded-r-xl mr-2",
-            activeSidebarShelfId === null
-              ? "bg-gradient-to-r from-sidebar-primary/20 to-sidebar-primary/5 text-sidebar-foreground border-l-4 border-sidebar-primary"
-              : "text-sidebar-foreground hover:bg-sidebar-accent/50"
-          )}
-        >
-          <span className="text-lg">📋</span>
-          <span className="flex-1 truncate font-semibold">Tutti i fogli</span>
-          <span className="rounded-full bg-sidebar-accent px-2.5 py-1 text-xs font-bold text-sidebar-primary">
-            {slips.length}
-          </span>
-        </button>
-
-        <div className="my-3 mx-4 h-px bg-gradient-to-r from-sidebar-border via-sidebar-border to-transparent" />
-
-        {/* Shelf Items */}
-        {shelves.map((shelf, index) => {
-          const shelfSlips = getSlipsByShelf(shelf.id)
+      <div className="min-w-0 flex-1 overflow-x-hidden overflow-y-auto py-3">
+        {personalShelves.length === 0 && <p className="mx-4 rounded-xl border border-dashed border-sidebar-border p-4 text-sm text-muted-foreground">Non hai ancora scaffali personali. Usa + per crearne uno.</p>}
+        {/* Only user-created shelves live here; the four work categories stay in the top bar. */}
+        {personalShelves.map((shelf) => {
+          const shelfSlips = getSlipsByShelf(shelf.id).filter(isVisibleInSidebar)
           const slipsByDate = groupSlipsByDate(shelfSlips)
           const isExpanded = expandedShelves.has(shelf.id)
           const isActive = activeSidebarShelfId === shelf.id
@@ -240,16 +228,18 @@ export function Sidebar({ onSlipSelect }: SidebarProps) {
                 onClick={() => {
                   setActiveSidebarShelf(shelf.id)
                   toggleShelf(shelf.id)
+                  onShelfSelect?.()
                 }}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" || e.key === " ") {
                     e.preventDefault()
                     setActiveSidebarShelf(shelf.id)
                     toggleShelf(shelf.id)
+                    onShelfSelect?.()
                   }
                 }}
                 className={cn(
-                  "group flex w-full items-center gap-2 px-4 py-3 text-left text-sm transition-all rounded-r-xl mr-2",
+                  "group flex min-w-0 items-center gap-2 rounded-r-xl px-4 py-3 text-left text-sm transition-all",
                   isActive
                     ? "bg-gradient-to-r from-sidebar-primary/20 to-sidebar-primary/5 text-sidebar-foreground border-l-4 border-sidebar-primary"
                     : "text-sidebar-foreground hover:bg-sidebar-accent/50"
@@ -268,7 +258,7 @@ export function Sidebar({ onSlipSelect }: SidebarProps) {
                 )}
                 <span className={cn(
                   "rounded-full px-2 py-0.5 text-xs font-semibold",
-                  isActive ? "bg-sidebar-primary/20 text-sidebar-primary" : "bg-sidebar-accent text-muted-foreground"
+                  isActive ? "border border-sidebar-border bg-sidebar-accent text-sidebar-accent-foreground" : "bg-sidebar-accent text-sidebar-accent-foreground"
                 )}>
                   {getSlipCount(shelf.id)}
                 </span>
@@ -309,7 +299,7 @@ export function Sidebar({ onSlipSelect }: SidebarProps) {
                               className={cn(
                                 "group flex w-full items-center gap-2 py-2 pl-14 pr-4 text-left text-sm transition-all",
                                 activeSlipId === slip.id
-                                  ? "bg-sidebar-primary/10 text-sidebar-primary font-medium"
+                                  ? "border-l-2 border-sidebar-primary bg-sidebar-accent text-sidebar-accent-foreground font-semibold"
                                   : "text-muted-foreground hover:bg-sidebar-accent/30 hover:text-sidebar-foreground"
                               )}
                             >

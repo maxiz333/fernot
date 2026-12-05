@@ -1,0 +1,87 @@
+"use client"
+
+import { useMemo, useState } from "react"
+import { ChevronLeft, ChevronRight, CalendarDays, Check, RotateCcw, AlertTriangle, Trash2 } from "lucide-react"
+import { Button } from "@/components/ui/button"
+import { cn } from "@/lib/utils"
+import { useStore, type Slip } from "@/lib/store"
+
+type Mode = "today" | "calendar" | "trash"
+const dateKey = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`
+const parseKey = (key: string) => { const [y, m, d] = key.split("-").map(Number); return new Date(y, m - 1, d) }
+const labels: Record<string, string> = { preventivi: "Preventivo", clienti: "Contatto", ordini: "Ordine articoli" }
+
+export function AgendaView({ mode, onOpenSlip }: { mode: Mode; onOpenSlip: (slip: Slip) => void }) {
+  const { slips, shelves, slipTasks, toggleSlipDone, trash, restoreSlip } = useStore()
+  const today = dateKey(new Date())
+  const [month, setMonth] = useState(() => { const now = new Date(); return new Date(now.getFullYear(), now.getMonth(), 1) })
+  const [selectedDate, setSelectedDate] = useState(today)
+  const dayTasks = (key: string) => slips.filter((slip) => slipTasks[slip.id]?.dueDate === key)
+  const sections = useMemo(() => {
+    const dated = slips.filter((slip) => {
+      const date = slipTasks[slip.id]?.dueDate
+      return date && date <= today
+    })
+    return {
+      overdue: dated.filter((slip) => !slipTasks[slip.id]?.isDone && (slipTasks[slip.id]?.dueDate ?? "") < today),
+      dueToday: dated.filter((slip) => !slipTasks[slip.id]?.isDone && slipTasks[slip.id]?.dueDate === today),
+      done: dated.filter((slip) => slipTasks[slip.id]?.isDone),
+      urgent: slips.filter((slip) => slip.isUrgent && !slipTasks[slip.id]?.dueDate),
+    }
+  }, [slips, slipTasks, today])
+
+  const monthCells = useMemo(() => {
+    const first = new Date(month.getFullYear(), month.getMonth(), 1)
+    const mondayOffset = (first.getDay() + 6) % 7
+    const total = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate()
+    return [...Array(mondayOffset).fill(null), ...Array.from({ length: total }, (_, i) => i + 1)] as (number | null)[]
+  }, [month])
+
+  if (mode === "trash") return <div className="h-full overflow-y-auto bg-background p-4 sm:p-6"><div className="mx-auto max-w-3xl space-y-5"><header><div className="flex items-center gap-2 text-primary"><Trash2 className="h-5 w-5" /><span className="text-sm font-semibold">Cestino · {trash.length}</span></div><h1 className="mt-1 text-2xl font-bold text-foreground">Fogli da ripristinare</h1><p className="mt-1 text-sm text-muted-foreground">I fogli rimangono qui finché non li ripristini. I collegamenti tornano quando anche le schede collegate sono presenti.</p></header>{trash.length ? <div className="space-y-2">{trash.map(({ slip }) => <div key={slip.id} className="flex items-center gap-2 rounded-xl border border-border bg-card p-3"><button className="min-w-0 flex-1 text-left" onClick={() => { restoreSlip(slip.id); onOpenSlip(slip) }} aria-label={`Ripristina e apri ${slip.title}`}><span className="block text-[11px] font-semibold text-primary">{label(slip)}</span><span className="block truncate text-sm font-medium">{slip.title}</span></button><Button className="min-h-10 shrink-0 gap-1 rounded-xl" variant="secondary" onClick={() => restoreSlip(slip.id)}><RotateCcw className="h-4 w-4" />Ripristina</Button></div>)}</div> : <p className="rounded-xl border border-dashed border-border p-5 text-sm text-muted-foreground">Il cestino è vuoto.</p>}</div></div>
+
+  function label(slip: Slip) { return labels[slip.shelfId] ?? shelves.find((shelf) => shelf.id === slip.shelfId)?.name ?? "Foglio" }
+  const dateText = (key: string) => new Intl.DateTimeFormat("it-IT", { weekday: "long", day: "numeric", month: "long" }).format(parseKey(key))
+  const row = (slip: Slip, overdue = false) => {
+    const done = slipTasks[slip.id]?.isDone ?? false
+    return <div key={slip.id} className="flex min-w-0 items-center gap-2 rounded-xl border border-border bg-card p-3">
+      <button className="min-w-0 flex-1 text-left" onClick={() => onOpenSlip(slip)} aria-label={`Apri ${label(slip)}: ${slip.title}`}>
+        <span className="block text-[11px] font-semibold text-primary">{label(slip)}{overdue && !done ? " · Scaduto" : ""}</span>
+        <span className={cn("block truncate text-sm font-medium", done && "text-muted-foreground line-through")}>{slip.title}</span>
+        {slip.isUrgent && !slipTasks[slip.id]?.dueDate && <span className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-urgent"><AlertTriangle className="h-3 w-3" /> Urgenza senza scadenza</span>}
+      </button>
+      {slipTasks[slip.id]?.dueDate && <Button size="sm" variant={done ? "outline" : "secondary"} onClick={() => toggleSlipDone(slip.id)} className="min-h-10 shrink-0 gap-1 rounded-xl px-3" aria-label={done ? `Riattiva ${slip.title}` : `Segna completato ${slip.title}`}>
+        {done ? <RotateCcw className="h-4 w-4" /> : <Check className="h-4 w-4" />}
+        <span className="hidden sm:inline">{done ? "Riattiva" : "Fatto"}</span>
+      </Button>}
+    </div>
+  }
+
+  if (mode === "today") return <div className="h-full overflow-y-auto bg-background p-4 sm:p-6">
+    <div className="mx-auto max-w-3xl space-y-6">
+      <header><div className="flex items-center gap-2 text-primary"><CalendarDays className="h-5 w-5" /><span className="text-sm font-semibold">Oggi</span></div><h1 className="mt-1 text-2xl font-bold capitalize text-foreground">{dateText(today)}</h1><p className="mt-1 text-sm text-muted-foreground">Le scadenze restano associate ai fogli e si aggiornano insieme al calendario.</p></header>
+      <section className="space-y-2"><h2 className="text-sm font-bold text-destructive">Scadute <span className="ml-1 rounded-full bg-destructive/10 px-2 py-0.5">{sections.overdue.length}</span></h2>{sections.overdue.length ? sections.overdue.map((slip) => row(slip, true)) : <p className="text-sm text-muted-foreground">Nessuna scadenza arretrata.</p>}</section>
+      <section className="space-y-2"><h2 className="text-sm font-bold text-foreground">Da fare oggi <span className="ml-1 rounded-full bg-secondary px-2 py-0.5">{sections.dueToday.length}</span></h2>{sections.dueToday.length ? sections.dueToday.map((slip) => row(slip)) : <p className="text-sm text-muted-foreground">Nessuna attività prevista per oggi.</p>}</section>
+      <section className="space-y-2"><h2 className="text-sm font-bold text-muted-foreground">Completate</h2>{sections.done.length ? sections.done.map((slip) => row(slip)) : <p className="text-sm text-muted-foreground">Nessun foglio completato con scadenza.</p>}</section>
+      <section className="space-y-2"><h2 className="text-sm font-bold text-urgent">Urgenti senza scadenza <span className="ml-1 rounded-full bg-urgent/10 px-2 py-0.5">{sections.urgent.length}</span></h2>{sections.urgent.length ? sections.urgent.map((slip) => row(slip)) : <p className="text-sm text-muted-foreground">Nessuna urgenza senza data.</p>}</section>
+    </div>
+  </div>
+
+  const selectedTasks = dayTasks(selectedDate)
+  return <div className="h-full overflow-y-auto bg-background p-4 sm:p-6">
+    <div className="mx-auto max-w-3xl space-y-5">
+      <header><div className="flex items-center gap-2 text-primary"><CalendarDays className="h-5 w-5" /><span className="text-sm font-semibold">Calendario</span></div><h1 className="mt-1 text-2xl font-bold text-foreground">Scadenze dei fogli</h1></header>
+      <div className="rounded-2xl border border-border bg-card p-3 sm:p-5">
+        <div className="mb-4 flex items-center justify-between"><Button variant="outline" size="icon" className="min-h-10 min-w-10 rounded-xl" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))} aria-label="Mese precedente"><ChevronLeft className="h-4 w-4" /></Button><h2 className="text-base font-bold capitalize">{new Intl.DateTimeFormat("it-IT", { month: "long", year: "numeric" }).format(month)}</h2><Button variant="outline" size="icon" className="min-h-10 min-w-10 rounded-xl" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))} aria-label="Mese successivo"><ChevronRight className="h-4 w-4" /></Button></div>
+        <div className="grid grid-cols-7 gap-1 text-center">{["L", "M", "M", "G", "V", "S", "D"].map((day, i) => <span key={`${day}-${i}`} className="py-2 text-xs font-semibold text-muted-foreground">{day}</span>)}{monthCells.map((day, i) => {
+          if (!day) return <span key={`empty-${i}`} />
+          const key = dateKey(new Date(month.getFullYear(), month.getMonth(), day))
+          const count = dayTasks(key).length
+          return <button key={key} onClick={() => setSelectedDate(key)} aria-pressed={selectedDate === key} aria-label={`${day}${count ? `, ${count} fogli` : ""}`} className={cn("relative flex min-h-11 flex-col items-center justify-center rounded-xl text-sm font-medium hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", selectedDate === key && "bg-primary text-primary-foreground hover:bg-primary", key === today && selectedDate !== key && "border border-primary text-primary")}>
+            {day}<span className="mt-0.5 h-1.5">{count > 0 && <i className={cn("block h-1.5 w-1.5 rounded-full", selectedDate === key ? "bg-primary-foreground" : "bg-accent")} />}</span>
+          </button>
+        })}</div>
+      </div>
+      <section className="space-y-2"><h2 className="text-sm font-bold capitalize">{dateText(selectedDate)}</h2>{selectedTasks.length ? selectedTasks.map((slip) => row(slip)) : <p className="rounded-xl border border-dashed border-border p-5 text-sm text-muted-foreground">Nessun foglio con scadenza in questa data.</p>}</section>
+    </div>
+  </div>
+}

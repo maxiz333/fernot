@@ -9,13 +9,13 @@ export function SearchBar() {
   const { searchQuery, setSearchQuery } = useStore()
 
   return (
-    <div className="relative">
+    <div className="relative w-full">
       <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
       <Input
         type="text"
         value={searchQuery}
         onChange={(e) => setSearchQuery(e.target.value)}
-        placeholder="Cerca nei fogli..."
+        placeholder="Cerca titolo, note o telefono..."
         className="h-9 pl-9 pr-8 bg-secondary border-0 focus-visible:ring-1 focus-visible:ring-primary"
       />
       {searchQuery && (
