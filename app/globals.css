@@ -163,6 +163,18 @@
 }
 .category-nav-scroll { scrollbar-width: none; }
 .category-nav-scroll::-webkit-scrollbar { display: none; }
-.fernot-top-actions-scroll { flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
-.fernot-top-actions-scroll::-webkit-scrollbar { display: none; }
-.fernot-top-actions-scroll > .contents > * { flex-shrink: 0; white-space: nowrap; }
+.fernot-action-row { display: flex; min-width: 0; max-width: 100%; flex-wrap: nowrap; align-items: center; gap: 2px; overflow: hidden; }
+.fernot-action-row > .contents { display: contents; }
+.fernot-action-icon { width: 40px; min-width: 40px; height: 40px; min-height: 40px; flex: 0 0 40px; gap: 2px; padding: 0; white-space: nowrap; }
+.fernot-action-contact { display: flex; min-width: 40px; max-width: 56px; height: 40px; min-height: 40px; flex: 0 1 56px; align-items: center; gap: 3px; overflow: hidden; border: 1px solid color-mix(in oklab, var(--primary) 25%, transparent); border-radius: .75rem; background: color-mix(in oklab, var(--primary) 5%, transparent); padding: 0 5px; color: var(--primary); font-size: 11px; font-weight: 600; text-align: left; }
+.fernot-action-transform { display: inline-flex; height: 40px; min-height: 40px; min-width: 0; flex: 0 0 auto; align-items: center; justify-content: center; gap: 4px; border-radius: .75rem; padding: 0 7px; font-size: 11px; font-weight: 700; white-space: nowrap; }
+.fernot-action-organize { height: 40px; min-height: 40px; min-width: 0; flex: 0 0 auto; gap: 3px; border-radius: .75rem; padding: 0 6px; font-size: 11px; white-space: nowrap; }
+.fernot-action-date { display: inline-flex; width: 40px; min-width: 40px; height: 40px; flex: 0 0 40px; align-items: center; justify-content: center; color: var(--muted-foreground); }
+.fernot-transform-short { display: none; }
+@media (max-width: 390px) {
+  .fernot-transform-long { display: none; }
+  .fernot-transform-short { display: inline; }
+}
+@media (min-width: 640px) {
+  .fernot-action-contact { max-width: 180px; flex-basis: auto; padding-inline: 10px; font-size: 12px; }
+}
