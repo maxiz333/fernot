@@ -39,6 +39,14 @@ export default function LavagnaPage() {
 
   useEffect(() => { enterWithOperator() }, [enterWithOperator])
 
+  useEffect(() => {
+    const handleSharedProfileLink = () => {
+      if (hasPendingSharedOperatorLink()) setOperatorReady(false)
+    }
+    window.addEventListener("hashchange", handleSharedProfileLink)
+    return () => window.removeEventListener("hashchange", handleSharedProfileLink)
+  }, [])
+
   const activeShelf = shelves.find((s) => s.id === activeSidebarShelfId)
   const today = new Date()
   const todayKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`

@@ -38,13 +38,13 @@ export function buildSharedOperatorLink(operators = readLocalOperators()): strin
   return `${window.location.origin}${window.location.pathname}${PROFILE_LINK_PREFIX}${encodeURIComponent(JSON.stringify(payload))}`
 }
 
-export function saveSharedOperatorMap(operators: SharedLocalOperator[]) {
+export function saveSharedOperatorMap(operators: SharedLocalOperator[], preserveCurrentSession = false) {
   if (operators.length !== 4 || operators.some((item, index) => item.id !== `operatore-${index + 1}` || !item.name.trim() || item.name.length > 80)) {
     throw new Error("Il link non contiene una mappa profili valida.")
   }
   const config: LocalOperatorConfig = { operators: operators.map(({ id, name }) => ({ id, name: name.trim(), salt: "", pinHash: "" })) }
   window.localStorage.setItem(CONFIG_KEY, JSON.stringify(config))
-  window.sessionStorage.removeItem(SESSION_KEY)
+  if (!preserveCurrentSession) window.sessionStorage.removeItem(SESSION_KEY)
 }
 
 export function readLocalOperators(): LocalOperator[] {
@@ -63,16 +63,6 @@ async function hashPin(pin: string, salt: Uint8Array): Promise<string> {
   const material = await crypto.subtle.importKey("raw", new TextEncoder().encode(pin), "PBKDF2", false, ["deriveBits"])
   const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations: 180_000 }, material, 256)
   return toHex(new Uint8Array(bits))
-}
-
-export async function saveLocalOperators(input: Array<{ name: string; pin: string }>) {
-  if (input.length !== 4 || input.some(item => !item.name.trim() || !/^\d{4}$/.test(item.pin))) throw new Error("Inserisci quattro nomi e PIN di quattro cifre.")
-  const operators: LocalOperator[] = []
-  for (let index = 0; index < input.length; index++) {
-    const salt = crypto.getRandomValues(new Uint8Array(16))
-    operators.push({ id: `operatore-${index + 1}`, name: input[index].name.trim(), salt: toHex(salt), pinHash: await hashPin(input[index].pin, salt) })
-  }
-  window.localStorage.setItem(CONFIG_KEY, JSON.stringify({ operators } satisfies LocalOperatorConfig))
 }
 
 export async function unlockLocalOperator(id: string, pin: string): Promise<boolean> {
