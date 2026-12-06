@@ -32,6 +32,18 @@ function formatDate(date: Date): string {
   }).format(date)
 }
 
+function formatHistoryDate(value: Date | number): string {
+  const date = value instanceof Date ? value : new Date(value)
+  if (!Number.isFinite(date.getTime())) return "Data non disponibile"
+  return new Intl.DateTimeFormat("it-IT", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(date)
+}
+
 function fieldValue(content: string, labels: string[]): string {
   const normalized = labels.map((label) => label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s*"))
   const pattern = new RegExp(`^[ \\t]*(?:${normalized.join("|")})[ \\t]*:[ \\t]*(.+?)[ \\t]*$`, "im")
@@ -54,6 +66,7 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
   const {
     slips,
     slipOrigins,
+    quoteUndoRecords,
     activeSlipId,
     isReadOnly,
     updateSlip,
@@ -108,6 +121,11 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
 
   const activeSlip = slips.find((s) => s.id === activeSlipId)
   const activeShelf = shelves.find((s) => s.id === activeSlip?.shelfId)
+  const quoteConversionAt = activeSlip && activeShelf?.id === "ordini"
+    ? quoteUndoRecords[activeSlip.id]?.convertedAt
+    : undefined
+  const conversionDate = quoteConversionAt === undefined ? null : new Date(quoteConversionAt)
+  const hasConversionDate = Boolean(conversionDate && Number.isFinite(conversionDate.getTime()))
   const titleRef = useRef<HTMLInputElement>(null)
   const contentRef = useRef<HTMLTextAreaElement>(null)
   const autosaveTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -547,7 +565,17 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
             <input ref={titleRef} aria-label="Titolo del foglio" type="text" value={focusTitleId === activeSlip.id && titleDefault === activeSlip.title ? "" : activeSlip.title} onChange={handleTitleChange} onBlur={() => { handleTitleBlur(); handleNoteBlur() }} readOnly={isReadOnly} placeholder={activeSlip.shelfId === "preventivi" && activeSlip.type === "preventivo" ? "Nuovo preventivo…" : activeSlip.shelfId === "ordini" ? "Nuovo ordine…" : "Nome del foglio"} className={cn("min-w-0 flex-1 border-0 bg-transparent px-0 py-2 text-2xl font-bold leading-tight text-foreground placeholder:text-muted-foreground/55 focus:outline-none focus:ring-0 sm:text-3xl", isReadOnly && "cursor-default")} />
             {activeSlip.shelfId === "ordini" && slipOrigins[activeSlip.id] === "preventivo" && <button type="button" data-testid="converted-order-marker" disabled={relatedBusy || isReadOnly} onClick={() => void undoQuoteMove()} aria-label="✓ In ordine: tocca per riportare in Preventivi" title="Tocca per riportare lo stesso foglio in Preventivi" className="inline-flex h-10 shrink-0 items-center rounded-full border border-emerald-300 bg-emerald-50 px-2 text-xs font-bold text-emerald-900 disabled:opacity-60 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-100">✓ In ordine</button>}
           </div>
-          <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground"><span className="rounded-full bg-secondary px-2.5 py-1 font-medium text-secondary-foreground">{categoryLabel}</span><span>Creato il {formatDate(activeSlip.createdAt)}</span>{authorNames.creator && <span>Creato da {authorNames.creator}</span>}{authorNames.transformer && activeSlip.shelfId === "ordini" && <span>Trasformato da {authorNames.transformer}</span>}</div>
+          <div className="mt-1"><span className="inline-flex rounded-full bg-secondary px-2.5 py-1 text-xs font-medium text-secondary-foreground">{categoryLabel}</span></div>
+          <div className={cn("fernot-slip-history mt-2", hasConversionDate || (activeSlip.shelfId === "ordini" && authorNames.transformer) ? "fernot-slip-history-converted" : "fernot-slip-history-created-only")} aria-label="Date e attribuzione">
+            <div className="fernot-slip-history-cell">
+              <time className="fernot-slip-history-date" dateTime={activeSlip.createdAt.toISOString()}>{formatHistoryDate(activeSlip.createdAt)}</time>
+              <div className="fernot-slip-history-label"><span>Creato</span>{authorNames.creator && <span>da <strong>{authorNames.creator}</strong></span>}</div>
+            </div>
+            {(hasConversionDate || (activeSlip.shelfId === "ordini" && authorNames.transformer)) && <div className="fernot-slip-history-cell">
+              <time className="fernot-slip-history-date" dateTime={hasConversionDate ? conversionDate!.toISOString() : undefined}>{hasConversionDate ? formatHistoryDate(conversionDate!) : "Data non disponibile"}</time>
+              <div className="fernot-slip-history-label"><span>Trasformato</span>{authorNames.transformer && <span>da <strong>{authorNames.transformer}</strong></span>}</div>
+            </div>}
+          </div>
           {(isWorkSlip || isContact) && <section className="mt-3 min-w-0 overflow-hidden rounded-xl border border-border bg-background/70">
             <button type="button" aria-expanded={contactPanelOpen} aria-controls={`contact-fields-${activeSlip.id}`} onClick={() => setContactPanelOpen((open) => !open)} className="flex min-h-11 w-full min-w-0 items-center gap-2 px-3 text-left text-sm font-semibold text-foreground">
               <UserRound className="h-4 w-4 shrink-0 text-primary"/><span className="shrink-0">Contatto</span>

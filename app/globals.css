@@ -163,24 +163,25 @@
 }
 .category-nav-scroll { scrollbar-width: none; }
 .category-nav-scroll::-webkit-scrollbar { display: none; }
-.fernot-action-row { display: flex; min-width: 0; max-width: 100%; flex-wrap: nowrap; align-items: center; gap: 3px; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: thin; }
+.category-nav-button { border: 1px solid color-mix(in oklab, var(--foreground) 20%, var(--border)); }
+.fernot-action-row { display: flex; width: 100%; min-width: 0; max-width: 100%; flex-wrap: nowrap; align-items: center; gap: 6px; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: thin; touch-action: pan-x pan-y; }
+.fernot-action-row::-webkit-scrollbar { height: 3px; }
+.fernot-action-row::-webkit-scrollbar-thumb { border-radius: 999px; background: color-mix(in oklab, var(--muted-foreground) 55%, transparent); }
 .fernot-action-row > .contents { display: contents; }
 .fernot-action-icon { width: auto; min-width: 40px; height: 40px; min-height: 40px; flex: 0 0 auto; gap: 4px; padding: 0 6px; white-space: nowrap; }
-.fernot-action-labeled { height: 40px; min-height: 40px; min-width: 0; flex: 0 0 auto; gap: 4px; border-radius: .75rem; padding: 0 6px; font-size: 10px; white-space: nowrap; }
+.fernot-action-labeled { height: 40px; min-height: 40px; min-width: 0; flex: 0 0 auto; gap: 4px; border: 1px solid color-mix(in oklab, var(--foreground) 20%, var(--border)); border-radius: .75rem; padding: 0 8px; font-size: 10px; white-space: nowrap; }
 .fernot-action-contact { display: flex; min-width: 40px; max-width: 168px; height: 40px; min-height: 40px; flex: 0 0 auto; align-items: center; gap: 3px; overflow: hidden; border: 1px solid color-mix(in oklab, var(--primary) 25%, transparent); border-radius: .75rem; background: color-mix(in oklab, var(--primary) 5%, transparent); padding: 0 5px; color: var(--primary); font-size: 11px; font-weight: 600; text-align: left; }
-.fernot-action-transform { display: inline-flex; height: 40px; min-height: 40px; min-width: 0; flex: 0 0 auto; align-items: center; justify-content: center; gap: 4px; border-radius: .75rem; padding: 0 6px; font-size: 10px; font-weight: 700; white-space: nowrap; }
-.fernot-action-organize { height: 40px; min-height: 40px; min-width: 0; flex: 0 0 auto; gap: 3px; border-radius: .75rem; padding: 0 6px; font-size: 10px; white-space: nowrap; }
+.fernot-action-transform { display: inline-flex; height: 40px; min-height: 40px; min-width: 0; flex: 0 0 auto; align-items: center; justify-content: center; gap: 4px; border: 1px solid color-mix(in oklab, var(--foreground) 20%, var(--border)); border-radius: .75rem; padding: 0 8px; font-size: 10px; font-weight: 700; white-space: nowrap; }
+.fernot-action-organize { height: 40px; min-height: 40px; min-width: 0; flex: 0 0 auto; gap: 3px; border: 1px solid color-mix(in oklab, var(--foreground) 20%, var(--border)); border-radius: .75rem; padding: 0 8px; font-size: 10px; white-space: nowrap; }
 .fernot-action-date { display: inline-flex; width: 40px; min-width: 40px; height: 40px; flex: 0 0 40px; align-items: center; justify-content: center; color: var(--muted-foreground); }
+.fernot-slip-history { display: grid; min-width: 0; gap: 8px; }
+.fernot-slip-history-created-only { grid-template-columns: minmax(0, 1fr); }
+.fernot-slip-history-converted { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.fernot-slip-history-cell { display: flex; min-width: 0; flex-direction: column; justify-content: center; gap: 3px; overflow: hidden; border: 1px solid var(--border); border-radius: .75rem; background: color-mix(in oklab, var(--background) 74%, transparent); padding: 7px 9px; }
+.fernot-slip-history-date { overflow: hidden; color: var(--foreground); font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
+.fernot-slip-history-label { display: flex; min-width: 0; flex-wrap: wrap; align-items: baseline; gap: 2px 4px; color: var(--muted-foreground); font-size: 11px; line-height: 1.2; }
+.fernot-slip-history-label strong { color: var(--foreground); font-weight: 600; overflow-wrap: anywhere; }
 
 @media (min-width: 640px) {
   .fernot-action-contact { max-width: 190px; flex-basis: auto; padding-inline: 8px; font-size: 10px; }
-}
-@media (min-width: 320px) and (max-width: 389px) {
-  .fernot-action-row { gap: 1px; }
-}
-@media (min-width: 390px) and (max-width: 419px) {
-  .fernot-action-row { width: calc(100% + 28px); max-width: none; margin-left: -14px; gap: 0; }
-  .fernot-action-contact { max-width: 132px; padding-inline: 0; font-size: 10px; }
-  .fernot-action-labeled, .fernot-action-transform, .fernot-action-organize { min-width: 40px; gap: 1px; padding-inline: 0 !important; font-size: 10px; }
-  .fernot-action-contact > svg, .fernot-action-labeled > svg, .fernot-action-transform > svg { display: none; }
 }
