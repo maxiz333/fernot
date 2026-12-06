@@ -62,10 +62,12 @@ export function SlipList({ onSlipSelect }: SlipListProps) {
     ? [{ id: "in_corso", label: "In corso" }, { id: "accettati", label: "Accettati" }, { id: "non_accettati", label: "Non accettati" }]
     : [{ id: "in_corso", label: "In corso" }, { id: "completati", label: "Completati" }]
   const filterTabs = workflowCategory ? (
-    <div className="shrink-0 border-b border-border px-3 py-2">
-      <div role="group" aria-label={`Filtro ${workflowCategory === "preventivi" ? "preventivi" : "ordini"}`} className="flex flex-wrap items-center gap-1.5">
-        {filterOptions.map((option) => <button key={option.id} type="button" aria-pressed={workflowFilter === option.id} onClick={() => setWorkflowFilter(option.id)} className={cn("min-h-9 rounded-lg border px-3 text-xs font-semibold transition-colors", workflowFilter === option.id ? "border-primary bg-primary text-primary-foreground shadow-sm" : "border-border bg-card text-muted-foreground hover:bg-secondary hover:text-foreground")}>{option.label}</button>)}
-        <label className="ml-auto flex min-h-9 items-center gap-1.5 text-xs font-semibold text-muted-foreground"><span>Date</span><select aria-label="Data di creazione" value={createdDateFilter} onChange={(event) => setCreatedDateFilter(event.target.value as CreatedDateFilter)} className="h-9 max-w-[9.5rem] rounded-lg border border-input bg-background px-2 text-xs font-medium text-foreground"><option value="all">Tutte le date</option><option value="today">Oggi</option><option value="yesterday">Ieri</option></select></label>
+    <div className="shrink-0 border-b border-border px-1 py-2 sm:px-3">
+      <div className="max-w-full overflow-x-auto overscroll-x-contain">
+        <div role="group" aria-label={`Filtro ${workflowCategory === "preventivi" ? "preventivi" : "ordini"}`} className="flex w-max min-w-max flex-nowrap items-center gap-1">
+          {filterOptions.map((option) => <button key={option.id} type="button" aria-pressed={workflowFilter === option.id} onClick={() => setWorkflowFilter(option.id)} className={cn("min-h-9 shrink-0 whitespace-nowrap rounded-lg border px-1.5 text-[10px] font-semibold transition-colors sm:px-2 sm:text-xs", workflowFilter === option.id ? "border-primary bg-primary text-primary-foreground shadow-sm" : "border-border bg-card text-muted-foreground hover:bg-secondary hover:text-foreground")}>{option.label}</button>)}
+          <label className="inline-flex min-h-9 shrink-0 flex-nowrap items-center gap-1 text-[10px] font-semibold text-muted-foreground sm:text-xs"><span className="whitespace-nowrap">Date</span><select aria-label="Data di creazione" value={createdDateFilter} onChange={(event) => setCreatedDateFilter(event.target.value as CreatedDateFilter)} className="h-9 w-[6.5rem] min-w-[6.5rem] shrink-0 rounded-lg border border-input bg-background px-1.5 text-[10px] font-medium text-foreground sm:w-[8.5rem] sm:min-w-[8.5rem] sm:px-2 sm:text-xs"><option value="all">Tutte le date</option><option value="today">Oggi</option><option value="yesterday">Ieri</option></select></label>
+        </div>
       </div>
     </div>
   ) : null

@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import { CustomShelvesMenu } from "@/components/lavagna/custom-shelves-menu"
 import { SlipList } from "@/components/lavagna/slip-list"
 import { SlipEditor } from "@/components/lavagna/slip-editor"
@@ -9,10 +9,13 @@ import { AgendaView } from "@/components/lavagna/agenda-view"
 import { SearchBar } from "@/components/lavagna/search-bar"
 import { useStore, isWorkflowClosed } from "@/lib/store"
 import { cn } from "@/lib/utils"
-import { ChevronLeft, ChevronRight, PanelLeftClose, PanelLeftOpen, FileText, Package, Users, FolderOpen, Sun, Moon, CalendarCheck2, CalendarDays, Trash2, UserRound } from "lucide-react"
+import { ChevronLeft, PanelLeftClose, PanelLeftOpen, FileText, Package, Users, FolderOpen, Sun, Moon, CalendarCheck2, CalendarDays, Trash2, UserRound, Share2, LogOut } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { OperatorGate } from "@/components/lavagna/operator-gate"
-import { clearLocalOperatorSession, getLocalOperatorId, getLocalOperatorName } from "@/lib/operator-local"
+import { clearLocalOperatorSession, getLocalOperatorId, getLocalOperatorName, buildSharedOperatorLink, hasPendingSharedOperatorLink } from "@/lib/operator-local"
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Input } from "@/components/ui/input"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 
 export default function LavagnaPage() {
   const { activeSlipId, shelves, activeSidebarShelfId, slips, slipTasks, trash, subscribeToSlips, isLoading } = useStore()
@@ -22,9 +25,13 @@ export default function LavagnaPage() {
   const [theme, setTheme] = useState<"light" | "dark">("light")
   const [operatorReady, setOperatorReady] = useState(false)
   const [operatorName, setOperatorName] = useState("")
-  const categoryNavRef = useRef<HTMLDivElement>(null)
+  const [focusTitleId, setFocusTitleId] = useState<string | null>(null)
+  const [profileLink, setProfileLink] = useState("")
+  const [profileLinkOpen, setProfileLinkOpen] = useState(false)
+  const [profileLinkMessage, setProfileLinkMessage] = useState("")
 
   const enterWithOperator = useCallback(() => {
+    if (hasPendingSharedOperatorLink()) return
     const id = getLocalOperatorId()
     setOperatorName(getLocalOperatorName(id) ?? "Operatore")
     setOperatorReady(Boolean(id))
@@ -55,6 +62,7 @@ export default function LavagnaPage() {
   }
 
   const openSlipInShelf = (id: string, shelfId: string) => {
+    setFocusTitleId(null)
     useStore.getState().setActiveSidebarShelf(shelfId)
     useStore.getState().setActiveSlip(id)
     setPanelMode("board")
@@ -76,7 +84,7 @@ export default function LavagnaPage() {
   if (!operatorReady) return <OperatorGate onReady={enterWithOperator} />
 
   return (
-    <div className="flex h-dvh flex-col bg-background">
+    <div className="flex h-dvh flex-col overflow-x-clip bg-background">
       {/* Compact header: actions stay within reach on narrow screens. */}
       <header className="relative z-20 flex min-h-14 shrink-0 flex-wrap items-center justify-between gap-x-2 gap-y-2 border-b border-border bg-card px-2 py-2 shadow-sm sm:flex-nowrap sm:px-4 sm:py-0">
         <div className="flex min-w-0 items-center gap-2 sm:gap-3">
@@ -90,16 +98,15 @@ export default function LavagnaPage() {
           <Button variant="ghost" size="icon" onClick={() => { setPanelMode("calendar"); setMobileView("list") }} className={cn("h-9 w-9 sm:h-10 sm:w-10", panelMode === "calendar" && "bg-primary/15 text-primary")} aria-label="Calendario" title="Calendario"><CalendarDays className="h-4 w-4" /><span className="sr-only">Calendario</span></Button>
           <Button variant="ghost" size="icon" onClick={() => { setPanelMode("trash"); setMobileView("list") }} className={cn("relative h-9 w-9 sm:h-10 sm:w-10", panelMode === "trash" && "bg-primary/15 text-primary")} aria-label={`Cestino, ${trash.length} fogli`} title="Cestino"><Trash2 className="h-4 w-4" /><span className="sr-only">Cestino</span>{trash.length > 0 && <span className="absolute -right-0.5 -top-0.5 min-w-4 rounded-full bg-secondary px-1 text-[9px] leading-4 text-secondary-foreground">{trash.length}</span>}</Button>
           <Button variant="ghost" size="icon" onClick={() => applyTheme(theme === "dark" ? "light" : "dark")} className="h-9 w-9 sm:h-10 sm:w-10" aria-label={`Tema ${theme === "dark" ? "scuro" : "chiaro"}; passa al tema ${theme === "dark" ? "chiaro" : "scuro"}`} title={theme === "dark" ? "Tema chiaro" : "Tema scuro"}>{theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}<span className="sr-only">{theme === "dark" ? "Tema chiaro" : "Tema scuro"}</span></Button>
-          <Button variant="ghost" size="sm" onClick={() => { clearLocalOperatorSession(); setOperatorReady(false) }} className="h-9 max-w-28 gap-1 px-2 sm:h-10 sm:max-w-40 sm:px-3" aria-label={`Cambia operatore, attivo ${operatorName}`} title={`Cambia operatore (${operatorName})`}><UserRound className="h-4 w-4 shrink-0"/><span className="truncate text-xs">{operatorName}</span></Button>
+          <DropdownMenu><DropdownMenuTrigger asChild><Button variant="ghost" size="sm" className="h-9 max-w-28 gap-1 px-2 sm:h-10 sm:max-w-40 sm:px-3" aria-label={`Operatore attivo: ${operatorName}`} title={`Operatore (${operatorName})`}><UserRound className="h-4 w-4 shrink-0"/><span className="truncate text-xs">{operatorName}</span></Button></DropdownMenuTrigger><DropdownMenuContent align="end" className="w-56"><DropdownMenuItem onSelect={() => { clearLocalOperatorSession(); setOperatorReady(false) }} className="min-h-11 gap-2"><LogOut className="h-4 w-4"/>Cambia operatore</DropdownMenuItem><DropdownMenuItem onSelect={() => { try { setProfileLink(buildSharedOperatorLink()); setProfileLinkMessage(""); setProfileLinkOpen(true) } catch (error) { setProfileLinkMessage(error instanceof Error ? error.message : "Impossibile creare il link."); setProfileLinkOpen(true) } }} className="min-h-11 gap-2"><Share2 className="h-4 w-4"/>Crea link profili</DropdownMenuItem></DropdownMenuContent></DropdownMenu>
           <Button variant="ghost" size="icon" onClick={() => setDesktopSlipListVisible((prev) => !prev)} className="hidden shrink-0 hover:bg-primary/10 sm:inline-flex" aria-label="Mostra o nascondi lista fogli">{desktopSlipListVisible ? <PanelLeftClose className="h-5 w-5" /> : <PanelLeftOpen className="h-5 w-5" />}</Button>
         </div>
       </header>
       <nav aria-label="Categorie" className="flex min-w-0 shrink-0 items-center gap-1 border-b border-border bg-card px-2 py-2 sm:gap-2 sm:px-3 lg:px-6">
-        <div ref={categoryNavRef} className="category-nav-scroll flex min-w-0 flex-1 flex-nowrap items-center gap-1.5 overflow-x-auto overscroll-x-contain whitespace-nowrap sm:gap-2">
+        <div className="category-nav-scroll flex min-w-0 flex-1 flex-nowrap items-center gap-1.5 overflow-x-auto overscroll-x-contain whitespace-nowrap sm:gap-2">
         <Button size="sm" variant={activeSidebarShelfId === null ? "default" : "outline"} onClick={() => chooseShelf(null)} className="h-9 shrink-0 gap-1.5 rounded-xl px-2.5 sm:gap-2 sm:px-3"><FolderOpen className="h-4 w-4" /><span>Tutti</span><span className="rounded-full border border-border bg-secondary px-1.5 text-[10px] font-semibold text-secondary-foreground">{slips.filter((slip) => ["preventivi", "ordini", "note"].includes(slip.shelfId) && !isWorkflowClosed(slip, useStore.getState().slipStatuses, useStore.getState().orderProgress)).length}</span></Button>
         {primaryShelves.map((shelf) => { const Icon = shelfIcon(shelf.icon); const count = slips.filter((slip) => (shelf.id === "preventivi" ? slip.shelfId === "preventivi" && slip.type === "preventivo" : shelf.id === "note" ? slip.shelfId === "note" || (slip.shelfId === "preventivi" && slip.type === "vuoto") : slip.shelfId === shelf.id) && !isWorkflowClosed(slip, useStore.getState().slipStatuses, useStore.getState().orderProgress)).length; const selected = activeSidebarShelfId === shelf.id; return <Button key={shelf.id} size="sm" variant={selected ? "default" : "outline"} onClick={() => chooseShelf(shelf.id)} className="h-9 shrink-0 gap-1.5 rounded-xl px-2.5 sm:gap-2 sm:px-3"><Icon className="h-4 w-4" /><span>{shelf.name}</span><span className="rounded-full border border-border bg-secondary px-1.5 text-[10px] font-semibold text-secondary-foreground">{count}</span></Button> })}
         </div>
-        <Button type="button" variant="ghost" size="icon" className="h-9 w-8 shrink-0 text-muted-foreground sm:hidden" aria-label="Scorri le categorie" title="Scorri per altre categorie" onClick={() => categoryNavRef.current?.scrollBy({ left: Math.max(160, categoryNavRef.current.clientWidth * 0.7), behavior: "smooth" })}><ChevronRight className="h-4 w-4"/></Button>
       </nav>
 
       {/* Main Content */}
@@ -159,13 +166,21 @@ export default function LavagnaPage() {
             <span className="truncate text-xs font-medium text-muted-foreground">{activeShelf?.name || "Tutti"}</span>
           </div>
           <div className="flex-1 overflow-hidden">
-            <SlipEditor onOpenLinked={(id, shelfId) => openSlipInShelf(id, shelfId)} />
+            <SlipEditor onOpenLinked={(id, shelfId) => openSlipInShelf(id, shelfId)} focusTitleId={focusTitleId} onTitleFocusHandled={(id) => setFocusTitleId((current) => current === id ? null : current)} />
           </div>
         </div>
       </div>}
 
       {/* Quick Actions FAB */}
-      <QuickActions onCreateSuccess={(id, shelfId) => openSlipInShelf(id, shelfId)} />
+      <QuickActions onCreateSuccess={(id, shelfId) => { openSlipInShelf(id, shelfId); setFocusTitleId(id) }} />
+      <Dialog open={profileLinkOpen} onOpenChange={setProfileLinkOpen}>
+        <DialogContent className="max-w-lg rounded-2xl">
+          <DialogHeader><DialogTitle>Configura un altro dispositivo</DialogTitle><DialogDescription>Il link contiene solo i nomi dei quattro profili e i loro ID fissi. Non contiene PIN, firme o dati dei fogli. Chiunque riceva il link può importare questa mappa; invialo solo a chi deve usarlo.</DialogDescription></DialogHeader>
+          {profileLink ? <div className="space-y-3"><Input aria-label="Link per configurare i profili" readOnly value={profileLink} onFocus={(event) => event.currentTarget.select()} className="min-h-11"/><Button type="button" className="min-h-11 w-full" onClick={async () => { try { await navigator.clipboard.writeText(profileLink); setProfileLinkMessage("Link copiato.") } catch { setProfileLinkMessage("Seleziona il link e copialo manualmente.") } }}>Copia link</Button></div> : <p role="alert" className="text-sm text-destructive">{profileLinkMessage}</p>}
+          {profileLinkMessage && profileLink && <p role="status" className="text-sm text-muted-foreground">{profileLinkMessage}</p>}
+          <DialogFooter><Button type="button" variant="outline" onClick={() => setProfileLinkOpen(false)}>Chiudi</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

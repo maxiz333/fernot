@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { useStore } from "@/lib/store"
 import { FileText, Plus, ShoppingBasket, UserRound } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -58,6 +58,7 @@ export function QuickActions({ onCreateSuccess }: { onCreateSuccess: (id: string
   const [isCreating, setIsCreating] = useState(false)
   const [open, setOpen] = useState(false)
   const [createError, setCreateError] = useState<string | null>(null)
+  const createdFromMenuRef = useRef(false)
 
   const handleCreateSlip = async (option: (typeof quickCreateOptions)[number]) => {
     if (isCreating) return
@@ -78,6 +79,7 @@ export function QuickActions({ onCreateSuccess }: { onCreateSuccess: (id: string
       }
       setActiveSlip(newId)
       onCreateSuccess(newId, targetShelf)
+      createdFromMenuRef.current = true
       window.setTimeout(() => setOpen(false), 0)
     } catch {
       setCreateError("Impossibile creare il foglio. Controlla la connessione e riprova.")
@@ -100,7 +102,7 @@ export function QuickActions({ onCreateSuccess }: { onCreateSuccess: (id: string
             <span className="sr-only">Apri azioni nuovo foglio</span>
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" side="top" sideOffset={12} className="w-[min(20rem,calc(100vw-2rem))] rounded-2xl p-2 shadow-xl">
+        <DropdownMenuContent align="end" side="top" sideOffset={12} onCloseAutoFocus={(event) => { if (createdFromMenuRef.current) { event.preventDefault(); createdFromMenuRef.current = false } }} className="w-[min(20rem,calc(100vw-2rem))] rounded-2xl p-2 shadow-xl">
           <DropdownMenuLabel className="px-3 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Crea una nuova scheda</DropdownMenuLabel>
           {quickCreateOptions.filter((option) => option.id !== "vuoto" && !(option.id === "contatto" && activeSidebarShelfId === null)).map((option) => (
             <DropdownMenuItem
