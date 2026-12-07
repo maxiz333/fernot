@@ -85,7 +85,7 @@ export default function LavagnaPage() {
 
   useEffect(() => {
     if (!operatorReady) return
-    const retryLocalEdits = () => { Object.keys(useStore.getState().pendingSlipEdits).forEach((id) => { void useStore.getState().saveSlip(id) }); useStore.getState().retryOrderProgress() }
+    const retryLocalEdits = () => { Object.keys(useStore.getState().pendingSlipEdits).forEach((id) => { void useStore.getState().saveSlip(id) }); useStore.getState().retryOrderProgress(); useStore.getState().retrySlipMeta() }
     window.addEventListener("online", retryLocalEdits)
     return () => window.removeEventListener("online", retryLocalEdits)
   }, [operatorReady])
