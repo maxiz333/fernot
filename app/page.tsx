@@ -85,7 +85,7 @@ export default function LavagnaPage() {
 
   useEffect(() => {
     if (!operatorReady) return
-    const retryLocalEdits = () => Object.keys(useStore.getState().pendingSlipEdits).forEach((id) => { void useStore.getState().saveSlip(id) })
+    const retryLocalEdits = () => { Object.keys(useStore.getState().pendingSlipEdits).forEach((id) => { void useStore.getState().saveSlip(id) }); useStore.getState().retryOrderProgress() }
     window.addEventListener("online", retryLocalEdits)
     return () => window.removeEventListener("online", retryLocalEdits)
   }, [operatorReady])
@@ -119,7 +119,7 @@ export default function LavagnaPage() {
       <nav aria-label="Categorie" className="flex min-w-0 shrink-0 items-center gap-1 border-b border-border bg-card px-2 py-2 sm:gap-2 sm:px-3 lg:px-6">
         <div className="category-nav-scroll flex min-w-0 flex-1 flex-nowrap items-center gap-2 overflow-x-auto overscroll-x-contain whitespace-nowrap">
         <Button size="sm" variant={activeSidebarShelfId === null ? "default" : "outline"} onClick={() => chooseShelf(null)} className="category-nav-button h-9 shrink-0 gap-1.5 rounded-xl px-2.5 sm:gap-2 sm:px-3"><FolderOpen className="h-4 w-4" /><span>Tutti</span><span className="rounded-full border border-border bg-secondary px-1.5 text-[10px] font-semibold text-secondary-foreground">{slips.filter((slip) => ["preventivi", "ordini", "note"].includes(slip.shelfId) && !isWorkflowClosed(slip, useStore.getState().slipStatuses, useStore.getState().orderProgress)).length}</span></Button>
-        {primaryShelves.map((shelf) => { const Icon = shelfIcon(shelf.icon); const count = slips.filter((slip) => (shelf.id === "preventivi" ? slip.shelfId === "preventivi" && slip.type === "preventivo" : shelf.id === "note" ? slip.shelfId === "note" || (slip.shelfId === "preventivi" && slip.type === "vuoto") : slip.shelfId === shelf.id) && !isWorkflowClosed(slip, useStore.getState().slipStatuses, useStore.getState().orderProgress)).length; const selected = activeSidebarShelfId === shelf.id; return <Button key={shelf.id} size="sm" variant={selected ? "default" : "outline"} onClick={() => chooseShelf(shelf.id)} className="category-nav-button h-9 shrink-0 gap-1.5 rounded-xl px-2.5 sm:gap-2 sm:px-3"><Icon className="h-4 w-4" /><span>{shelf.name}</span><span className="rounded-full border border-border bg-secondary px-1.5 text-[10px] font-semibold text-secondary-foreground">{count}</span></Button> })}
+        {primaryShelves.map((shelf) => { const Icon = shelfIcon(shelf.icon); const count = slips.filter((slip) => (shelf.id === "preventivi" ? slip.shelfId === "preventivi" && slip.type === "preventivo" : shelf.id === "note" ? slip.shelfId === "note" || (slip.shelfId === "preventivi" && slip.type === "vuoto") : slip.shelfId === shelf.id) && !isWorkflowClosed(slip, useStore.getState().slipStatuses, useStore.getState().orderProgress)).length; const selected = activeSidebarShelfId === shelf.id; return <Button key={shelf.id} size="sm" variant={selected ? "default" : "outline"} onClick={() => chooseShelf(shelf.id)} className="category-nav-button h-9 shrink-0 gap-1.5 rounded-xl px-2.5 sm:gap-2 sm:px-3">{shelf.id === "preventivi" || shelf.id === "note" ? <span aria-hidden="true" className="text-sm leading-none">{shelf.id === "preventivi" ? "📈" : "📝"}</span> : <Icon className="h-4 w-4" />}<span>{shelf.name}</span><span className="rounded-full border border-border bg-secondary px-1.5 text-[10px] font-semibold text-secondary-foreground">{count}</span></Button> })}
         </div>
       </nav>
 
@@ -136,7 +136,7 @@ export default function LavagnaPage() {
           {/* Panel Header */}
           <div className="flex h-14 shrink-0 items-center justify-between border-b border-border bg-gradient-to-r from-transparent to-secondary/30 px-4">
             <div className="flex items-center gap-2">
-              <span className="text-lg">{activeShelf?.icon === "package" ? "📦" : activeShelf?.icon === "users" ? "👥" : activeShelf?.icon === "file-text" ? "📄" : "📂"}</span>
+              <span className="text-lg">{activeShelf?.id === "preventivi" ? "📈" : activeShelf?.id === "note" ? "📝" : activeShelf?.icon === "package" ? "📦" : activeShelf?.icon === "users" ? "👥" : "📂"}</span>
               <h2 className="text-sm font-semibold text-foreground">
                 {activeShelf?.name || "Tutti"}
               </h2>

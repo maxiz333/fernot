@@ -6,7 +6,7 @@ import { getLocalOperatorName } from "@/lib/operator-local"
 import { isValidPhoneNumber, labeledPhoneFromSlip, normalizePhoneNumber } from "@/lib/contact-utils"
 import { parseSlipNoteHints } from "@/lib/note-hints"
 import { cn } from "@/lib/utils"
-import { Lock, LockOpen, Trash2, X, Link2, Unlink, Search, ShoppingBasket, UserRound, CalendarDays, Check, ChevronDown, ChevronUp } from "lucide-react"
+import { Lock, LockOpen, Trash2, X, Link2, Unlink, Search, ShoppingBasket, UserRound, CalendarDays, Check, ChevronDown, ChevronUp, Flame } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -116,6 +116,9 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
   const [suggestedDueDate, setSuggestedDueDate] = useState<string | null>(null)
   const [suggestedQuantity, setSuggestedQuantity] = useState<number | null>(null)
   const [authorNames, setAuthorNames] = useState<{ creator: string; transformer: string }>({ creator: "", transformer: "" })
+  const [orderProgressDraft, setOrderProgressDraft] = useState<{ id: string; requested: string; received: string; dirty: boolean } | null>(null)
+  const orderProgressDraftRef = useRef(orderProgressDraft)
+  const orderProgressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const contactBusyRef = useRef(false)
   const conversionBusyRef = useRef(false)
 
@@ -129,6 +132,33 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
   const titleRef = useRef<HTMLInputElement>(null)
   const contentRef = useRef<HTMLTextAreaElement>(null)
   const autosaveTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const flushOrderProgressDraft = useCallback((id?: string) => {
+    const draft = orderProgressDraftRef.current
+    if (!draft || !draft.dirty || (id && draft.id !== id)) return
+    if (orderProgressTimerRef.current) { clearTimeout(orderProgressTimerRef.current); orderProgressTimerRef.current = null }
+    const requested = draft.requested.trim() === "" ? null : Number(draft.requested)
+    const received = draft.received.trim() === "" ? 0 : Number(draft.received)
+    void setOrderProgress(draft.id, {
+      requested: requested === null || !Number.isFinite(requested) ? null : requested,
+      received: Number.isFinite(received) ? received : 0,
+    })
+    const flushed = { ...draft, dirty: false }
+    orderProgressDraftRef.current = flushed
+    setOrderProgressDraft((current) => current?.id === draft.id ? flushed : current)
+    try { window.localStorage.removeItem(`fernot-order-progress-draft-${draft.id}`) } catch { /* the store queue remains durable when possible */ }
+  }, [setOrderProgress])
+
+  const changeOrderProgressDraft = useCallback((field: "requested" | "received", value: string) => {
+    const current = orderProgressDraftRef.current
+    if (!current) return
+    const next = { ...current, [field]: value, dirty: true }
+    orderProgressDraftRef.current = next
+    setOrderProgressDraft(next)
+    try { window.localStorage.setItem(`fernot-order-progress-draft-${next.id}`, JSON.stringify({ requested: next.requested, received: next.received })) } catch { /* retain the current input in memory */ }
+    if (orderProgressTimerRef.current) clearTimeout(orderProgressTimerRef.current)
+    orderProgressTimerRef.current = setTimeout(() => flushOrderProgressDraft(next.id), 1000)
+  }, [flushOrderProgressDraft])
 
   useEffect(() => {
     setAuthorNames({
@@ -257,7 +287,10 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
   const saveStatusClass = syncError ? "border-red-300 bg-red-50 text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200" : isSaving ? "border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-100" : "border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-200"
   const categoryLabel = activeShelf?.id === "ordini" ? "Ordine articoli" : activeShelf?.id === "clienti" ? "Contatto" : activeShelf?.id === "preventivi" ? "Preventivo" : activeShelf?.name || "Generale"
   const taskMeta = activeSlip ? slipTasks[activeSlip.id] : undefined
-  const progress = activeSlip ? orderProgress[activeSlip.id] ?? { requested: null, received: 0 } : { requested: null, received: 0 }
+  const storedProgress = activeSlip ? orderProgress[activeSlip.id] ?? { requested: null, received: 0 } : { requested: null, received: 0 }
+  const progress = activeSlip && activeSlip.shelfId === "ordini" && orderProgressDraft?.id === activeSlip.id
+    ? { requested: orderProgressDraft.requested.trim() === "" ? null : Number(orderProgressDraft.requested), received: orderProgressDraft.received.trim() === "" ? 0 : Number(orderProgressDraft.received) }
+    : storedProgress
   const receiptStatus = progress.requested === null ? "Quantità da definire" : progress.received >= progress.requested ? "Ricevuto completo" : progress.received > 0 ? "Ricezione parziale" : "In attesa di ricezione"
   const localToday = new Date()
   const localTodayKey = [localToday.getFullYear(), String(localToday.getMonth() + 1).padStart(2, "0"), String(localToday.getDate()).padStart(2, "0")].join("-")
@@ -325,6 +358,31 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
     setConversionDialogOpen(false)
     setRelatedError(null)
   }, [activeSlipId])
+
+  useEffect(() => {
+    const current = useStore.getState().slips.find((slip) => slip.id === activeSlipId)
+    if (orderProgressDraftRef.current && orderProgressDraftRef.current.id !== activeSlipId) flushOrderProgressDraft(orderProgressDraftRef.current.id)
+    if (current?.shelfId === "ordini") {
+      const progressNow = useStore.getState().orderProgress[current.id] ?? { requested: null, received: 0 }
+      let saved: { requested?: string; received?: string } | null = null
+      try { saved = JSON.parse(window.localStorage.getItem(`fernot-order-progress-draft-${current.id}`) ?? "null") } catch { saved = null }
+      const next = {
+        id: current.id,
+        requested: typeof saved?.requested === "string" ? saved.requested : String(progressNow.requested ?? fieldValue(current.content, ["Quantità", "Q.tà"]) ?? ""),
+        received: typeof saved?.received === "string" ? saved.received : String(progressNow.received),
+        dirty: typeof saved?.requested === "string" || typeof saved?.received === "string",
+      }
+      orderProgressDraftRef.current = next
+      setOrderProgressDraft(next)
+    } else {
+      orderProgressDraftRef.current = null
+      setOrderProgressDraft(null)
+    }
+    return () => {
+      flushOrderProgressDraft(activeSlipId ?? undefined)
+      if (orderProgressTimerRef.current) { clearTimeout(orderProgressTimerRef.current); orderProgressTimerRef.current = null }
+    }
+  }, [activeSlipId, flushOrderProgressDraft])
 
   const previousSlipIdRef = useRef<string | null>(activeSlipId)
   useEffect(() => {
@@ -587,6 +645,7 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
         <div className="mx-auto max-w-2xl">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <input ref={titleRef} aria-label="Titolo del foglio" type="text" value={focusTitleId === activeSlip.id && titleDefault === activeSlip.title ? "" : activeSlip.title} onChange={handleTitleChange} onBlur={() => { handleTitleBlur(); handleNoteBlur() }} readOnly={isReadOnly} placeholder={activeSlip.shelfId === "preventivi" && activeSlip.type === "preventivo" ? "Nuovo preventivo…" : activeSlip.shelfId === "ordini" ? "Nuovo ordine…" : "Nome del foglio"} className={cn("min-w-0 flex-1 border-0 bg-transparent px-0 py-2 text-2xl font-bold leading-tight text-foreground placeholder:text-muted-foreground/55 focus:outline-none focus:ring-0 sm:text-3xl", isReadOnly && "cursor-default")} />
+            {["preventivi", "ordini", "note"].includes(activeSlip.shelfId) && <Button type="button" variant="outline" aria-pressed={activeSlip.isUrgent} aria-label={activeSlip.isUrgent ? "🔥 Urgente, attivo. Disattiva" : "🔥 Urgente, disattivato. Attiva"} title={activeSlip.isUrgent ? "Disattiva urgenza" : "Segna urgente senza impostare una scadenza"} disabled={isReadOnly} onClick={() => void updateSlip(activeSlip.id, { isUrgent: !activeSlip.isUrgent })} className={cn("h-10 shrink-0 gap-1.5 rounded-xl px-3 text-sm font-semibold", activeSlip.isUrgent ? "border-red-300 bg-red-50 text-red-800 hover:bg-red-100 dark:border-red-900 dark:bg-red-950 dark:text-red-200 dark:hover:bg-red-900" : "border-border bg-secondary/40 text-muted-foreground hover:bg-secondary")}><Flame aria-hidden="true" className={cn("h-4 w-4", activeSlip.isUrgent && "fill-red-500 text-red-600 dark:fill-red-400 dark:text-red-300")}/><span>Urgente</span></Button>}
             {activeSlip.shelfId === "ordini" && slipOrigins[activeSlip.id] === "preventivo" && <button type="button" data-testid="converted-order-marker" disabled={relatedBusy || isReadOnly} onClick={() => void undoQuoteMove()} aria-label="✓ In ordine: tocca per riportare in Preventivi" title="Tocca per riportare lo stesso foglio in Preventivi" className="inline-flex h-10 shrink-0 items-center rounded-full border border-emerald-300 bg-emerald-50 px-2 text-xs font-bold text-emerald-900 disabled:opacity-60 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-100">✓ In ordine</button>}
           </div>
           <div className="mt-1"><span className="inline-flex rounded-full bg-secondary px-2.5 py-1 text-xs font-medium text-secondary-foreground">{categoryLabel}</span></div>
@@ -630,8 +689,8 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
             <div className="flex min-w-0 flex-wrap items-center gap-2"><label htmlFor="slip-due-date" className="w-full text-xs font-semibold text-muted-foreground">Scadenza / promemoria</label><Input id="slip-due-date" type="date" value={taskMeta?.dueDate ?? ""} disabled={isReadOnly} onChange={(event) => activeSlipId && setSlipDueDate(activeSlipId, event.target.value || null)} className="h-10 min-w-0 flex-1 rounded-xl"/><Button type="button" size="icon" variant={taskMeta?.dueDate === localTodayKey ? "default" : "outline"} disabled={isReadOnly} onClick={() => activeSlipId && setSlipDueDate(activeSlipId, taskMeta?.dueDate === localTodayKey ? null : localTodayKey)} className="h-10 w-10 rounded-xl" aria-label="Segna da fare oggi"><CalendarDays className="h-4 w-4"/></Button></div>
             {(activeShelf?.id === "preventivi" || activeShelf?.id === "ordini") && <label className="grid gap-1 text-xs font-semibold text-muted-foreground">Stato<select id="slip-work-status" disabled={isReadOnly} value={slipStatuses[activeSlip.id] ?? (activeShelf.id === "preventivi" ? "bozza" : "da_ordinare")} onChange={(event) => setSlipStatus(activeSlip.id, event.target.value as "bozza" | "inviato" | "accettato" | "rifiutato" | "da_ordinare" | "ordinato" | "completato")} className="min-h-10 rounded-xl border border-input bg-background px-3 text-sm text-foreground">{activeShelf.id === "preventivi" ? <><option value="bozza">Bozza</option><option value="inviato">Inviato</option><option value="accettato">Accettato</option><option value="rifiutato">Non accettato</option></> : <><option value="da_ordinare">Da ordinare</option><option value="ordinato">Ordinato</option><option value="completato">Completato</option></>}</select></label>}
             {activeShelf?.id === "ordini" && <div className="grid w-full grid-cols-3 gap-2 rounded-xl border border-border bg-background/60 p-2 sm:col-span-2">
-              <label className="grid min-w-0 gap-1 text-xs font-medium text-muted-foreground">Richiesta<Input aria-label="Quantità richiesta" type="number" min="0" className="h-10 w-full min-w-0 rounded-xl text-foreground" disabled={isReadOnly} value={progress.requested ?? quantityValue} onChange={(event) => activeSlipId && setOrderProgress(activeSlipId, { requested: event.target.value === "" ? null : Number(event.target.value) })}/></label>
-              <label className="grid min-w-0 gap-1 text-xs font-medium text-muted-foreground">Ricevuti<Input aria-label="Quantità ricevuta" type="number" min="0" className="h-10 w-full min-w-0 rounded-xl text-foreground" disabled={isReadOnly} value={progress.received} onChange={(event) => activeSlipId && setOrderProgress(activeSlipId, { received: Number(event.target.value) || 0 })}/></label>
+              <label className="grid min-w-0 gap-1 text-xs font-medium text-muted-foreground">Richiesta<Input aria-label="Quantità richiesta" type="number" min="0" className="h-10 w-full min-w-0 rounded-xl text-foreground" disabled={isReadOnly} value={orderProgressDraft?.id === activeSlip.id ? orderProgressDraft.requested : progress.requested ?? quantityValue} onChange={(event) => changeOrderProgressDraft("requested", event.target.value)} onBlur={() => flushOrderProgressDraft(activeSlip.id)}/></label>
+              <label className="grid min-w-0 gap-1 text-xs font-medium text-muted-foreground">Ricevuti<Input aria-label="Quantità ricevuta" type="number" min="0" className="h-10 w-full min-w-0 rounded-xl text-foreground" disabled={isReadOnly} value={orderProgressDraft?.id === activeSlip.id ? orderProgressDraft.received : progress.received} onChange={(event) => changeOrderProgressDraft("received", event.target.value)} onBlur={() => flushOrderProgressDraft(activeSlip.id)}/></label>
               <div className="flex min-h-10 min-w-0 items-center justify-between gap-2 rounded-lg bg-muted px-3 py-2"><span className="text-xs font-medium text-muted-foreground">Mancanti</span><strong className="text-sm text-foreground">{progress.requested === null ? "—" : Math.max(0, progress.requested - progress.received)}</strong></div>
               <p className="col-span-3 px-1 text-xs font-semibold text-muted-foreground">{receiptStatus}</p>
             </div>}

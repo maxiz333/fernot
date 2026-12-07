@@ -62,7 +62,7 @@ export function SlipList({ onSlipSelect }: SlipListProps) {
   }, [filteredSlips, workflowCategory, workflowFilter, createdDateFilter, slipStatuses, orderProgress])
 
   const getShelfName = (shelfId: string) => shelves.find((s) => s.id === shelfId)?.name || "Sconosciuto"
-  const getShelfEmoji = (shelfId: string) => ({ "file-text": "📄", package: "📦", users: "👥", folder: "📁" } as Record<string, string>)[shelves.find((s) => s.id === shelfId)?.icon || ""] || "📁"
+  const getShelfEmoji = (shelfId: string) => shelfId === "preventivi" ? "📈" : shelfId === "note" ? "📝" : ({ package: "📦", users: "👥", folder: "📁" } as Record<string, string>)[shelves.find((s) => s.id === shelfId)?.icon || ""] || "📁"
   const getCategoryLabel = (shelfId: string) => shelfId === "ordini" ? "Ordine articoli" : shelfId === "clienti" ? "Contatto" : shelfId === "preventivi" ? "Preventivo" : getShelfName(shelfId)
   const getWorkflowLabel = (slipId: string, shelfId: string) => {
     const status = slipStatuses[slipId]
@@ -108,12 +108,11 @@ export function SlipList({ onSlipSelect }: SlipListProps) {
         const hasCreatedOrder = slip.shelfId === "preventivi" && (slipLinks[slip.id] ?? []).some((peerId) => slipLinkCaptions[slip.id]?.[peerId] === "Ordine creato" && slips.some((peer) => peer.id === peerId && peer.shelfId === "ordini"))
         return <button key={slip.id} onClick={() => { setActiveSlip(slip.id); onSlipSelect?.() }} className={cn("group relative w-full border-b border-border px-4 py-3.5 text-left transition-colors", selected ? "border-l-4 border-l-primary bg-primary/5" : "border-l-4 border-l-transparent hover:bg-muted/50", slip.isUrgent && "bg-urgent/5 hover:bg-urgent/10", index === visibleSlips.length - 1 && "border-b-0")}>
           <div className="flex min-w-0 items-start gap-3">
-            <div className={cn("flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-lg", slip.isUrgent ? "border border-red-200 bg-red-50 dark:border-red-900 dark:bg-red-950" : selected ? "bg-primary/10" : "bg-muted/60")}>{slip.isUrgent ? "🔥" : getShelfEmoji(slip.shelfId)}</div>
+            <div className={cn("flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-lg", selected ? "bg-primary/10" : "bg-muted/60")}>{getShelfEmoji(slip.shelfId)}</div>
             <div className="min-w-0 flex-1">
               <div className="flex min-w-0 items-start gap-2">
                 <h3 className={cn("min-w-0 flex-1 break-words font-semibold leading-snug [overflow-wrap:anywhere] [display:-webkit-box] [-webkit-box-orient:vertical] [-webkit-line-clamp:2]", selected ? "text-foreground" : "text-foreground")}>{slip.title}</h3>
                 {(["preventivi", "ordini"].includes(slip.shelfId)) && <span className="inline-flex shrink-0 items-center gap-1 rounded-md border border-border bg-background/80 px-1.5 py-1 text-[10px] font-medium leading-none text-muted-foreground" title={`Aggiornato ${formatRelativeTime(slip.updatedAt)}`}><Clock3 aria-hidden="true" className="h-3 w-3"/><span>{formatRelativeTime(slip.updatedAt)}</span></span>}
-                {slip.isUrgent && <span className="shrink-0 rounded-full border border-red-300 bg-red-50 px-2 py-0.5 text-[10px] font-bold text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200">Urgente</span>}
               </div>
               <p className="mt-1 line-clamp-2 break-words text-xs leading-relaxed text-muted-foreground">{slip.content || "Foglio vuoto… ✏️"}</p>
               <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
@@ -122,6 +121,7 @@ export function SlipList({ onSlipSelect }: SlipListProps) {
                 {status && <span className={cn("inline-flex min-h-6 items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold", statusStyle)}>{status}</span>}
                 {hasCreatedOrder && <span className="inline-flex min-h-6 items-center rounded-full border border-primary/40 bg-primary/10 px-2 py-0.5 text-[10px] font-bold text-foreground">Ordine creato</span>}
                 {slipTasks[slip.id]?.dueDate && <span className="inline-flex min-h-6 items-center rounded-full border border-border bg-secondary px-2 py-0.5 text-[10px] font-medium text-secondary-foreground">Scadenza {slipTasks[slip.id].dueDate}</span>}
+                {slip.isUrgent && ["preventivi", "ordini", "note"].includes(slip.shelfId) && <span className="inline-flex min-h-6 items-center gap-1 rounded-full border border-red-300 bg-red-50 px-2 py-0.5 text-[10px] font-bold text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200"><span aria-hidden="true">🔥</span> Urgente</span>}
               </div>
             </div>
           </div>

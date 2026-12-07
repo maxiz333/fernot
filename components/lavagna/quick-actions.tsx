@@ -112,14 +112,14 @@ export function QuickActions({ onCreateSuccess }: { onCreateSuccess: (id: string
               className="min-h-14 gap-3 rounded-xl px-3 py-2.5"
             >
               <span className={option.id === "ordine" ? "flex h-9 w-9 items-center justify-center rounded-xl bg-sky/15 text-sky" : option.id === "contatto" ? "flex h-9 w-9 items-center justify-center rounded-xl bg-accent/15 text-accent" : "flex h-9 w-9 items-center justify-center rounded-xl bg-primary/10 text-primary"}>
-                <option.icon className="h-4 w-4" />
+                {option.id === "preventivo" ? <span aria-hidden="true" className="text-sm">📈</span> : <option.icon className="h-4 w-4" />}
               </span>
               <span className="min-w-0"><span className="block font-semibold">{option.label}</span><span className="block text-[11px] text-muted-foreground">{option.shelfId === "clienti" ? "Contatti" : option.shelfId === "ordini" ? "Ordini Articoli" : "Preventivi"}</span></span>
             </DropdownMenuItem>
           ))}
           <DropdownMenuSeparator className="my-2" />
           <DropdownMenuItem onSelect={() => { void handleCreateSlip(quickCreateOptions[3]) }} disabled={isCreating} className="min-h-11 gap-3 rounded-xl px-3">
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-secondary"><Plus className="h-4 w-4" /></span>
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-secondary text-sm" aria-hidden="true">📝</span>
             <span><span className="block font-medium">Foglio vuoto</span><span className="block text-[11px] text-muted-foreground">Nello scaffale selezionato</span></span>
           </DropdownMenuItem>
           {createError && <p role="alert" className="px-3 py-2 text-xs text-destructive">{createError}</p>}

@@ -19,7 +19,8 @@ import {
 } from "@/components/ui/dialog"
 
 const shelfEmojis: Record<string, string> = {
-  "file-text": "📄",
+  "file-text": "📈",
+  "sticky-note": "📝",
   "package": "📦",
   "users": "👥",
   "folder": "📁",

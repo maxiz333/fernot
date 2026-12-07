@@ -60,6 +60,7 @@ export interface DraftContactInfo {
 export type SlipOrigin = "preventivo"
 export type SlipStatus = "bozza" | "inviato" | "accettato" | "rifiutato" | "da_ordinare" | "ordinato" | "completato"
 export interface OrderProgress { requested: number | null; received: number }
+export interface PendingOrderProgress { fields: Partial<OrderProgress>; base: Partial<OrderProgress>; conflict?: boolean }
 export interface QuoteUndoRecord { originalType: SlipType; originalStatus?: SlipStatus; originalOrigin?: SlipOrigin; originalOrderProgress?: OrderProgress; originalStructuredQuantity?: string; convertedAt: number }
 export type QuoteUndoResult = "ok" | "missing" | "conflict" | "save_error"
 export function isOrderComplete(id: string, statuses: Record<string, SlipStatus>, progress: Record<string, OrderProgress>): boolean {
@@ -91,6 +92,7 @@ interface StoreState {
   slipTasks: Record<string, SlipTaskMeta>
   slipStatuses: Record<string, SlipStatus>
   orderProgress: Record<string, OrderProgress>
+  pendingOrderProgress: Record<string, PendingOrderProgress>
   draftContactInfo: Record<string, DraftContactInfo>
   structuredQuantities: Record<string, string>
   slipOrigins: Record<string, SlipOrigin>
@@ -120,6 +122,7 @@ interface StoreState {
   toggleSlipDone: (id: string) => Promise<void>
   setSlipStatus: (id: string, status: SlipStatus) => Promise<void>
   setOrderProgress: (id: string, progress: Partial<OrderProgress>) => Promise<void>
+  retryOrderProgress: () => void
   setStructuredQuantity: (id: string, quantity: string) => Promise<void>
   setDraftContactField: (id: string, field: "name" | "phone", value: string) => void
   prefillDraftContact: (id: string, details: { name?: string; phone?: string }) => void
@@ -163,6 +166,7 @@ type PersistedSlipField = typeof persistedSlipFields[number]
 type EditableSlipFields = Partial<Pick<Slip, PersistedSlipField>>
 interface PendingSlipEdit { fields: EditableSlipFields; base: EditableSlipFields; saved?: EditableSlipFields }
 const pendingEditsStorageKey = "fernot-pending-slip-edits-v1"
+const pendingOrderProgressStorageKey = "fernot-pending-order-progress-v1"
 const contactDraftsStorageKey = "fernot-contact-drafts-v1"
 const readContactDrafts = (): Record<string, DraftContactInfo> => {
   if (typeof window === "undefined") return {}
@@ -192,6 +196,20 @@ const persistPendingSlipEdits = (edits: Record<string, PendingSlipEdit>) => {
     else window.localStorage.removeItem(pendingEditsStorageKey)
   } catch { /* keep the in-memory draft if browser storage is unavailable */ }
 }
+const readPendingOrderProgress = (): Record<string, PendingOrderProgress> => {
+  if (typeof window === "undefined") return {}
+  try {
+    const parsed = JSON.parse(window.localStorage.getItem(pendingOrderProgressStorageKey) ?? "{}") as Record<string, PendingOrderProgress>
+    return Object.fromEntries(Object.entries(parsed).filter(([, value]) => value && typeof value === "object" && value.fields && typeof value.fields === "object" && value.base && typeof value.base === "object"))
+  } catch { return {} }
+}
+const persistPendingOrderProgress = (pending: Record<string, PendingOrderProgress>) => {
+  if (typeof window === "undefined") return
+  try {
+    if (Object.keys(pending).length) window.localStorage.setItem(pendingOrderProgressStorageKey, JSON.stringify(pending))
+    else window.localStorage.removeItem(pendingOrderProgressStorageKey)
+  } catch { /* preserve the in-memory queue if browser storage is unavailable */ }
+}
 const changedFields = (desired: Pick<Slip, PersistedSlipField>, baseline: Pick<Slip, PersistedSlipField>) => Object.fromEntries(persistedSlipFields.filter((key) => desired[key] !== baseline[key]).map((key) => [key, desired[key]])) as Partial<Pick<Slip, PersistedSlipField>>
 const persistMeta = async (id: string, changes: Record<string, unknown>) => runTransaction(db, async (tx) => {
   const ref = doc(db, "slips", id)
@@ -205,6 +223,16 @@ const persistMeta = async (id: string, changes: Record<string, unknown>) => runT
     } else update[`appMeta.${key}`] = value
   }
   tx.update(ref, update as any)
+})
+const persistOrderProgress = async (id: string, fields: Partial<OrderProgress>, base: Partial<OrderProgress>) => runTransaction(db, async (tx) => {
+  const ref = doc(db, "slips", id)
+  const snap = await tx.get(ref)
+  if (!snap.exists() || metaFromData(snap.data()).trashedAt) throw new Error("slip_missing_or_trashed")
+  const current = (metaFromData(snap.data()).orderProgress as OrderProgress | undefined) ?? { requested: null, received: 0 }
+  for (const key of Object.keys(fields) as (keyof OrderProgress)[]) {
+    if (current[key] !== base[key] && current[key] !== fields[key]) throw new Error("order_progress_conflict")
+  }
+  tx.update(ref, { "appMeta.orderProgress": { ...current, ...fields }, updatedAt: serverTimestamp() })
 })
 const defaultTitleByType: Record<SlipType, string> = {
   vuoto: "Nuovo Foglio",
@@ -281,6 +309,7 @@ export const useStore = create<StoreState>()((set, get) => ({
   slipTasks: {},
   slipStatuses: {},
   orderProgress: {},
+  pendingOrderProgress: readPendingOrderProgress(),
   draftContactInfo: readContactDrafts(),
   structuredQuantities: {},
   slipOrigins: {},
@@ -347,17 +376,29 @@ export const useStore = create<StoreState>()((set, get) => ({
         taskMeta: { dueDate: ((slip as Slip & { appMeta?: Record<string, unknown> }).appMeta?.dueDate as string | null) ?? null, isDone: Boolean((slip as Slip & { appMeta?: Record<string, unknown> }).appMeta?.isDone) },
       }))
       const statuses: Record<string, SlipStatus> = {}, progress: Record<string, OrderProgress> = {}, tasks: Record<string, SlipTaskMeta> = {}, quantities: Record<string, string> = {}, origins: Record<string, SlipOrigin> = {}, undo: Record<string, QuoteUndoRecord> = {}
+      const pendingOrderProgress = { ...get().pendingOrderProgress }
       for (const slip of publishedSlips) {
         const meta = (slip as Slip & { appMeta?: Record<string, unknown> }).appMeta ?? {}
         if (meta.status) statuses[slip.id] = meta.status as SlipStatus
-        if (meta.orderProgress && typeof meta.orderProgress === "object") progress[slip.id] = meta.orderProgress as OrderProgress
+        const serverProgress = meta.orderProgress && typeof meta.orderProgress === "object" ? meta.orderProgress as OrderProgress : { requested: null, received: 0 }
+        const pendingProgress = pendingOrderProgress[slip.id]
+        if (pendingProgress) {
+          const fields = { ...pendingProgress.fields }, base = { ...pendingProgress.base }
+          for (const key of Object.keys(fields) as (keyof OrderProgress)[]) {
+            if (serverProgress[key] === fields[key]) { delete fields[key]; delete base[key] }
+          }
+          if (Object.keys(fields).length) pendingOrderProgress[slip.id] = { fields, base, ...(pendingProgress.conflict ? { conflict: true } : {}) }
+          else delete pendingOrderProgress[slip.id]
+        }
+        progress[slip.id] = { ...serverProgress, ...(pendingProgress?.fields ?? {}) }
         if (meta.dueDate !== undefined || meta.isDone !== undefined) tasks[slip.id] = { dueDate: (meta.dueDate as string | null) ?? null, isDone: Boolean(meta.isDone) }
         if (typeof meta.structuredQuantity === "string") quantities[slip.id] = meta.structuredQuantity
         if (meta.origin) origins[slip.id] = meta.origin as SlipOrigin
         if (meta.quoteUndo && typeof meta.quoteUndo === "object") undo[slip.id] = meta.quoteUndo as QuoteUndoRecord
       }
-      set((state) => ({ allSlips: slipRows, slips: active, pendingSlipEdits, trash, slipLinks, slipLinkCaptions, slipStatuses: statuses, orderProgress: progress, slipTasks: tasks, structuredQuantities: quantities, slipOrigins: origins, quoteUndoRecords: undo, activeSlipId: state.activeSlipId === null ? null : active.some((s) => s.id === state.activeSlipId) ? state.activeSlipId : active[0]?.id ?? null, isLoading: false, syncError: null }))
-      if (typeof navigator !== "undefined" && navigator.onLine) Object.keys(pendingSlipEdits).forEach((id) => { void get().saveSlip(id) })
+      persistPendingOrderProgress(pendingOrderProgress)
+      set((state) => ({ allSlips: slipRows, slips: active, pendingSlipEdits, pendingOrderProgress, trash, slipLinks, slipLinkCaptions, slipStatuses: statuses, orderProgress: progress, slipTasks: tasks, structuredQuantities: quantities, slipOrigins: origins, quoteUndoRecords: undo, activeSlipId: state.activeSlipId === null ? null : active.some((s) => s.id === state.activeSlipId) ? state.activeSlipId : active[0]?.id ?? null, isLoading: false, syncError: Object.values(pendingOrderProgress).some((value) => value.conflict) ? "La quantità è cambiata su un altro dispositivo. La modifica locale è conservata per il controllo." : null }))
+      if (typeof navigator !== "undefined" && navigator.onLine) { Object.keys(pendingSlipEdits).forEach((id) => { void get().saveSlip(id) }); get().retryOrderProgress() }
     }
     const unsubscribeSlips = onSnapshot(
       slipsQuery,
@@ -531,7 +572,49 @@ export const useStore = create<StoreState>()((set, get) => ({
     if (progress.requested !== undefined) normalized.requested = progress.requested === null ? null : Math.max(0, Math.floor(progress.requested))
     if (progress.received !== undefined) normalized.received = Math.max(0, Math.floor(progress.received))
     if (normalized.requested === undefined && normalized.received === undefined) return
-    try { await persistTrackedMeta(id, { orderProgress: normalized }, set) } catch { set({ syncError: "Impossibile salvare la ricezione." }) }
+    if (!Object.keys(normalized).length) return
+    const baseline = get().allSlips.find((slip) => slip.id === id)
+    if (!baseline) { set({ syncError: "L'ordine non è sincronizzato: la quantità resta conservata su questo dispositivo." }); return }
+    set((state) => {
+      const prior = state.pendingOrderProgress[id]
+      const remoteBase = (baseline.appMeta?.orderProgress as OrderProgress | undefined) ?? { requested: null, received: 0 }
+      const fields = { ...(prior?.fields ?? {}), ...normalized }
+      const base = { ...(prior?.base ?? {}), ...Object.fromEntries(Object.keys(normalized).filter((key) => !(prior && key in prior.fields)).map((key) => [key, remoteBase[key as keyof OrderProgress]])) }
+      const pendingOrderProgress = { ...state.pendingOrderProgress, [id]: { fields, base } }
+      persistPendingOrderProgress(pendingOrderProgress)
+      return { orderProgress: { ...state.orderProgress, [id]: { ...(state.orderProgress[id] ?? { requested: null, received: 0 }), ...normalized } }, pendingOrderProgress, syncError: null }
+    })
+    if (typeof navigator !== "undefined" && !navigator.onLine) { set({ syncError: "Offline: la quantità è conservata su questo dispositivo e si sincronizzerà al ritorno della connessione." }); return }
+    beginSaving(set)
+    try {
+      await runSerializedSave(id, async () => {
+        const current = get().pendingOrderProgress[id]
+        if (current?.conflict) return
+        const captured = { ...current?.fields }, base = { ...current?.base }
+        if (Object.keys(captured).length) {
+          await persistOrderProgress(id, captured, base)
+          set((state) => {
+            const pending = state.pendingOrderProgress[id]
+            if (!pending) return {}
+            const nextBase = { ...pending.base }
+            for (const key of Object.keys(captured) as (keyof OrderProgress)[]) if (pending.fields[key] !== captured[key]) nextBase[key] = captured[key] as never
+            const pendingOrderProgress = { ...state.pendingOrderProgress, [id]: { ...pending, base: nextBase } }
+            persistPendingOrderProgress(pendingOrderProgress)
+            return { pendingOrderProgress }
+          })
+        }
+      })
+      set({ lastSavedAt: new Date(), syncError: null })
+    } catch (error) {
+      if (error instanceof Error && error.message === "order_progress_conflict") {
+        set((state) => { const current = state.pendingOrderProgress[id]; if (!current) return { syncError: "La quantità è stata modificata altrove." }; const pendingOrderProgress = { ...state.pendingOrderProgress, [id]: { ...current, conflict: true } }; persistPendingOrderProgress(pendingOrderProgress); return { pendingOrderProgress, syncError: "La quantità è stata modificata su un altro dispositivo. La modifica locale è conservata per il controllo." } })
+      } else set({ syncError: "Errore durante il salvataggio della ricezione. La quantità è conservata su questo dispositivo." })
+    }
+    finally { endSaving(set) }
+  },
+  retryOrderProgress: () => {
+    if (typeof navigator !== "undefined" && !navigator.onLine) return
+    for (const [id, pending] of Object.entries(get().pendingOrderProgress)) if (!pending.conflict) void get().setOrderProgress(id, pending.fields)
   },
 
   setStructuredQuantity: async (id, quantity) => { try { await persistTrackedMeta(id, { structuredQuantity: quantity }, set) } catch { set({ syncError: "Impossibile salvare la quantità." }) } },
