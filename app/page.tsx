@@ -156,7 +156,6 @@ export default function LavagnaPage() {
                 <ChevronLeft className="h-4 w-4 rotate-180" />
               </Button>
             )}
-            <QuickActions onCreateSuccess={(id, shelfId) => { openSlipInShelf(id, shelfId); setFocusTitleId(id) }} />
             </div>
           </div>
           <div className="min-h-0 flex-1">
@@ -189,6 +188,8 @@ export default function LavagnaPage() {
           </div>
         </div>
       </div>}
+
+      {panelMode === "board" && <QuickActions onCreateSuccess={(id, shelfId) => { openSlipInShelf(id, shelfId); setFocusTitleId(id) }} />}
 
       <Dialog open={profileLinkOpen} onOpenChange={setProfileLinkOpen}>
         <DialogContent className="max-w-lg rounded-2xl">

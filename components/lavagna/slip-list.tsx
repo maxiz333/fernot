@@ -3,7 +3,15 @@
 import { useEffect, useMemo, useState } from "react"
 import { useStore, isWorkflowClosed, type Slip } from "@/lib/store"
 import { cn } from "@/lib/utils"
-import { Clock3 } from "lucide-react"
+import { CalendarDays, Clock3 } from "lucide-react"
+import { Button } from "@/components/ui/button"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 
 function formatRelativeTime(date: Date): string {
   const minutes = Math.floor((Date.now() - date.getTime()) / 60000)
@@ -82,7 +90,21 @@ export function SlipList({ onSlipSelect }: SlipListProps) {
         <div role="group" aria-label={`Stato ${workflowCategory === "preventivi" ? "preventivi" : "ordini"}`} className="fernot-list-filter-options">
           {filterOptions.map((option) => <button key={option.id} type="button" aria-pressed={workflowFilter === option.id} onClick={() => setWorkflowFilter(option.id)} className="fernot-list-filter-button">{option.label}</button>)}
         </div>
-        <label className="fernot-list-date-filter"><span>Data</span><select aria-label="Data di creazione" value={createdDateFilter} onChange={(event) => setCreatedDateFilter(event.target.value as CreatedDateFilter)} className="fernot-list-date-select"><option value="all">Tutte le date</option><option value="today">Oggi</option><option value="yesterday">Ieri</option></select></label>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button type="button" size="sm" variant={createdDateFilter === "all" ? "outline" : "default"} aria-label={createdDateFilter === "all" ? "Date, tutte le date" : `Date, filtro ${createdDateFilter === "today" ? "Oggi" : "Ieri"} attivo`} aria-pressed={createdDateFilter !== "all"} className="fernot-list-date-trigger">
+              <CalendarDays aria-hidden="true" className="h-4 w-4"/><span>Date</span>
+              {createdDateFilter !== "all" && <span aria-hidden="true" className="h-2 w-2 rounded-full bg-current"/>}
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-44">
+            <DropdownMenuRadioGroup value={createdDateFilter} onValueChange={(value) => setCreatedDateFilter(value as CreatedDateFilter)}>
+              <DropdownMenuRadioItem value="all">Tutte le date</DropdownMenuRadioItem>
+              <DropdownMenuRadioItem value="today">Oggi</DropdownMenuRadioItem>
+              <DropdownMenuRadioItem value="yesterday">Ieri</DropdownMenuRadioItem>
+            </DropdownMenuRadioGroup>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
     </div>
   ) : null
@@ -113,12 +135,12 @@ export function SlipList({ onSlipSelect }: SlipListProps) {
             <div className="min-w-0 flex-1">
               <div className="flex min-w-0 items-start gap-2">
                 <h3 className="fernot-slip-title min-w-0 flex-1 break-words font-semibold leading-snug [overflow-wrap:anywhere] [display:-webkit-box] [-webkit-box-orient:vertical] [-webkit-line-clamp:2]">{slip.title}</h3>
-                {(["preventivi", "ordini"].includes(slip.shelfId)) && <span className="inline-flex shrink-0 items-center gap-1 rounded-md border border-border bg-background/80 px-1.5 py-1 text-[10px] font-medium leading-none text-muted-foreground" title={`Aggiornato ${formatRelativeTime(slip.updatedAt)}`}><Clock3 aria-hidden="true" className="h-3 w-3"/><span>{formatRelativeTime(slip.updatedAt)}</span></span>}
+                {(["preventivi", "ordini", "clienti", "note"].includes(slip.shelfId)) && <span className="inline-flex shrink-0 items-center gap-1 rounded-md border border-border bg-background/80 px-1.5 py-1 text-[10px] font-medium leading-none text-muted-foreground" title={`Aggiornato ${formatRelativeTime(slip.updatedAt)}`}><Clock3 aria-hidden="true" className="h-3 w-3"/><span>{formatRelativeTime(slip.updatedAt)}</span></span>}
               </div>
                 <p className="fernot-slip-summary mt-1 line-clamp-2 break-words text-xs leading-relaxed">{slip.content || "Foglio vuoto… ✏️"}</p>
               <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
                 <span className={cn("fernot-list-badge", categoryStyle)}>{getCategoryLabel(slip.shelfId)}</span>
-                {!["preventivi", "ordini"].includes(slip.shelfId) && <span className="inline-flex items-center gap-1 text-[10px] text-muted-foreground">🕐 {formatCompactRelativeTime(slip.updatedAt)}</span>}
+                {!["preventivi", "ordini", "clienti", "note"].includes(slip.shelfId) && <span className="inline-flex items-center gap-1 text-[10px] text-muted-foreground">🕐 {formatCompactRelativeTime(slip.updatedAt)}</span>}
                 {status && <span className={cn("fernot-list-badge", statusStyle)}>{status}</span>}
                 {hasCreatedOrder && <span className="fernot-list-badge fernot-status--ordered">Ordine creato</span>}
                 {slipTasks[slip.id]?.dueDate && <span className="fernot-list-badge fernot-category--other">Scadenza {slipTasks[slip.id].dueDate}</span>}

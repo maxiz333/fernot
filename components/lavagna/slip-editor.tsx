@@ -105,6 +105,7 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
 
   const [linkDialogOpen, setLinkDialogOpen] = useState(false)
   const [conversionDialogOpen, setConversionDialogOpen] = useState(false)
+  const [undoConfirmationOpen, setUndoConfirmationOpen] = useState(false)
   const [linkSearch, setLinkSearch] = useState("")
   const [relationshipsOpen, setRelationshipsOpen] = useState(false)
   const [organizeOpen, setOrganizeOpen] = useState(false)
@@ -379,6 +380,7 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
     setLinkSelectionError(null)
     setContactChoiceMode(null)
     setConversionDialogOpen(false)
+    setUndoConfirmationOpen(false)
     setRelatedError(null)
   }, [activeSlipId, ensureDraftContact])
 
@@ -668,7 +670,7 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <input ref={titleRef} aria-label="Titolo del foglio" type="text" value={focusTitleId === activeSlip.id && titleDefault === activeSlip.title ? "" : activeSlip.title} onChange={handleTitleChange} onBlur={() => { handleTitleBlur(); handleNoteBlur() }} readOnly={isReadOnly} placeholder={activeSlip.shelfId === "preventivi" && activeSlip.type === "preventivo" ? "Nuovo preventivo…" : activeSlip.shelfId === "ordini" ? "Nuovo ordine…" : "Nome del foglio"} className={cn("min-w-0 flex-1 border-0 bg-transparent px-0 py-2 text-2xl font-bold leading-tight text-foreground placeholder:text-muted-foreground/55 focus:outline-none focus:ring-0 sm:text-3xl", isReadOnly && "cursor-default")} />
             {["preventivi", "ordini", "note"].includes(activeSlip.shelfId) && <Button type="button" variant="outline" aria-pressed={activeSlip.isUrgent} aria-label={activeSlip.isUrgent ? "🔥 Urgente, attivo. Disattiva" : "🔥 Urgente, disattivato. Attiva"} title={activeSlip.isUrgent ? "Disattiva urgenza" : "Segna urgente senza impostare una scadenza"} disabled={isReadOnly} onClick={() => { void updateSlip(activeSlip.id, { isUrgent: !activeSlip.isUrgent }, { persist: false }); queueAutosave(activeSlip.id) }} onBlur={() => flushAutosave(activeSlip.id)} className={cn("h-10 shrink-0 gap-1.5 rounded-xl px-3 text-sm font-semibold", activeSlip.isUrgent ? "border-red-300 bg-red-50 text-red-800 hover:bg-red-100 dark:border-red-900 dark:bg-red-950 dark:text-red-200 dark:hover:bg-red-900" : "border-border bg-secondary/40 text-muted-foreground hover:bg-secondary")}><Flame aria-hidden="true" className={cn("h-4 w-4", activeSlip.isUrgent && "fill-red-500 text-red-600 dark:fill-red-400 dark:text-red-300")}/><span>Urgente</span></Button>}
-            {activeSlip.shelfId === "ordini" && slipOrigins[activeSlip.id] === "preventivo" && <button type="button" data-testid="converted-order-marker" disabled={relatedBusy || isReadOnly} onClick={() => void undoQuoteMove()} aria-label="✓ In ordine: tocca per riportare in Preventivi" title="Tocca per riportare lo stesso foglio in Preventivi" className="inline-flex h-10 shrink-0 items-center rounded-full border border-emerald-300 bg-emerald-50 px-2 text-xs font-bold text-emerald-900 disabled:opacity-60 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-100">✓ In ordine</button>}
+            {activeSlip.shelfId === "ordini" && slipOrigins[activeSlip.id] === "preventivo" && <button type="button" data-testid="converted-order-marker" disabled={relatedBusy || isReadOnly} onClick={() => setUndoConfirmationOpen(true)} aria-label="✓ In ordine: tocca per riportare in Preventivi" title="Tocca per riportare lo stesso foglio in Preventivi" className="inline-flex h-10 shrink-0 items-center rounded-full border border-emerald-300 bg-emerald-50 px-2 text-xs font-bold text-emerald-900 disabled:opacity-60 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-100">✓ In ordine</button>}
           </div>
           <div className="mt-1"><span className="inline-flex rounded-full bg-secondary px-2.5 py-1 text-xs font-medium text-secondary-foreground">{categoryLabel}</span></div>
           <div className={cn("fernot-slip-history mt-2", hasConversionDate || (activeSlip.shelfId === "ordini" && authorNames.transformer) ? "fernot-slip-history-converted" : "fernot-slip-history-created-only")} aria-label="Date e attribuzione">
@@ -774,6 +776,16 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
           <DialogFooter>
             <Button type="button" variant="outline" className="min-h-11 rounded-xl" disabled={relatedBusy} onClick={() => setConversionDialogOpen(false)}>No</Button>
             <Button type="button" className="min-h-11 rounded-xl" disabled={relatedBusy || isReadOnly} onClick={() => { if (conversionBusyRef.current) return; setConversionDialogOpen(false); void moveQuoteToOrders() }}>Sì</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={undoConfirmationOpen} onOpenChange={(open) => { if (!relatedBusy) setUndoConfirmationOpen(open) }}>
+        <DialogContent className="rounded-2xl" hiddenTitle="Conferma ritorno a preventivo">
+          <DialogHeader><DialogTitle>Questo ordine tornerà a essere un preventivo</DialogTitle><DialogDescription>Lo stesso foglio verrà riportato in Preventivi. Note, dati e collegamenti resteranno al loro posto.</DialogDescription></DialogHeader>
+          {relatedError && <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">{relatedError}</p>}
+          <DialogFooter>
+            <Button type="button" variant="outline" className="min-h-11 rounded-xl" disabled={relatedBusy} onClick={() => setUndoConfirmationOpen(false)}>Annulla</Button>
+            <Button type="button" className="min-h-11 rounded-xl" disabled={relatedBusy || isReadOnly} onClick={() => { setUndoConfirmationOpen(false); void undoQuoteMove() }}>Conferma</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

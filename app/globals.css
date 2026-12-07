@@ -196,13 +196,13 @@
 .fernot-slip-row[data-selected="true"][data-urgent="true"] { background-color: #fff0ed; }
 .fernot-slip-title { color: #18181b; }
 .fernot-slip-summary { color: #52525b; }
-.fernot-list-filters { display: flex; min-width: 0; max-width: 100%; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
-.fernot-list-filter-options { display: flex; min-width: 0; max-width: 100%; flex: 1 1 200px; flex-wrap: wrap; align-items: center; gap: 4px; }
-.fernot-list-filter-button { display: inline-flex; min-height: 36px; flex: 0 0 auto; align-items: center; justify-content: center; white-space: nowrap; border: 1px solid #c9c9cf; border-radius: 8px; background: #ffffff; padding: 0 9px; color: #3f3f46; font-size: 12px; font-weight: 600; cursor: pointer; }
+.fernot-list-filters { display: flex; min-width: 0; max-width: 100%; flex-wrap: nowrap; align-items: center; justify-content: flex-start; gap: 4px; }
+.fernot-list-filter-options { display: flex; min-width: 0; max-width: 100%; flex: 0 1 auto; flex-wrap: nowrap; align-items: center; gap: 3px; }
+.fernot-list-filter-button { display: inline-flex; min-height: 36px; flex: 0 0 auto; align-items: center; justify-content: center; white-space: nowrap; border: 1px solid #c9c9cf; border-radius: 8px; background: #ffffff; padding: 0 6px; color: #3f3f46; font-size: 10px; font-weight: 600; cursor: pointer; }
 .fernot-list-filter-button:hover { background: #f4f4f5; }
 .fernot-list-filter-button[aria-pressed="true"] { border-color: #6b422c; background: #6b422c; color: #ffffff; }
-.fernot-list-date-filter { display: inline-flex; min-height: 36px; flex: 0 0 auto; align-items: center; gap: 6px; color: #3f3f46; font-size: 12px; font-weight: 600; white-space: nowrap; }
-.fernot-list-date-select { width: 140px; height: 36px; border: 1px solid #c9c9cf; border-radius: 8px; background: #ffffff; padding: 0 8px; color: #27272a; font-size: 12px; }
+.fernot-list-date-trigger { display: inline-flex; min-height: 36px; flex: 0 0 auto; align-items: center; gap: 5px; padding: 0 8px; font-size: 11px; white-space: nowrap; }
+.fernot-list-date-trigger[aria-pressed="true"] { border-color: #6b422c; background: #6b422c; color: #ffffff; }
 .fernot-list-badge { display: inline-flex; min-height: 24px; align-items: center; gap: 4px; border: 1px solid #d4d4d8; border-radius: 999px; background: #f4f4f5; padding: 2px 8px; color: #27272a; font-size: 11px; font-weight: 650; line-height: 1.15; }
 .fernot-category--quote { border-color: #e8c7a7; background: #fff4e8; color: #5f3517; }
 .fernot-category--order { border-color: #b9cbd9; background: #edf4f8; color: #203b50; }
@@ -222,10 +222,10 @@
 .dark .fernot-slip-row[data-selected="true"][data-urgent="true"] { background-color: #322020; }
 .dark .fernot-slip-title { color: #f4f4f5; }
 .dark .fernot-slip-summary { color: #c4c4cc; }
-.dark .fernot-list-filter-button, .dark .fernot-list-date-select { border-color: #55555e; background: #202024; color: #e4e4e7; }
+.dark .fernot-list-filter-button, .dark .fernot-list-date-trigger[aria-pressed="false"] { border-color: #55555e; background: #202024; color: #e4e4e7; }
 .dark .fernot-list-filter-button:hover { background: #303036; }
 .dark .fernot-list-filter-button[aria-pressed="true"] { border-color: #facc15; background: #facc15; color: #171717; }
-.dark .fernot-list-date-filter { color: #e4e4e7; }
+.dark .fernot-list-date-trigger[aria-pressed="true"] { border-color: #facc15; background: #facc15; color: #171717; }
 .dark .fernot-list-badge, .dark .fernot-category--other { border-color: #55555e; background: #29292f; color: #e4e4e7; }
 .dark .fernot-category--quote { border-color: #77543a; background: #34291f; color: #ffe2c7; }
 .dark .fernot-category--order, .dark .fernot-status--ordered { border-color: #465b70; background: #202b36; color: #d8e9f7; }
