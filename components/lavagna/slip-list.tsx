@@ -3,8 +3,23 @@
 import { useEffect, useMemo, useState } from "react"
 import { useStore, isWorkflowClosed, type Slip } from "@/lib/store"
 import { cn } from "@/lib/utils"
+import { Clock3 } from "lucide-react"
 
 function formatRelativeTime(date: Date): string {
+  const minutes = Math.floor((Date.now() - date.getTime()) / 60000)
+  if (minutes < 1) return "Adesso"
+  if (minutes === 1) return "un minuto fa"
+  if (minutes < 60) return `${minutes} minuti fa`
+  const hours = Math.floor(minutes / 60)
+  if (hours === 1) return "un'ora fa"
+  if (hours < 24) return `${hours} ore fa`
+  const days = Math.floor(hours / 24)
+  if (days === 1) return "un giorno fa"
+  if (days < 7) return `${days} giorni fa`
+  return new Intl.DateTimeFormat("it-IT", { day: "2-digit", month: "short" }).format(date)
+}
+
+function formatCompactRelativeTime(date: Date): string {
   const minutes = Math.floor((Date.now() - date.getTime()) / 60000)
   if (minutes < 1) return "Adesso"
   if (minutes < 60) return `${minutes}m fa`
@@ -97,12 +112,13 @@ export function SlipList({ onSlipSelect }: SlipListProps) {
             <div className="min-w-0 flex-1">
               <div className="flex min-w-0 items-start gap-2">
                 <h3 className={cn("min-w-0 flex-1 break-words font-semibold leading-snug [overflow-wrap:anywhere] [display:-webkit-box] [-webkit-box-orient:vertical] [-webkit-line-clamp:2]", selected ? "text-foreground" : "text-foreground")}>{slip.title}</h3>
+                {(["preventivi", "ordini"].includes(slip.shelfId)) && <span className="inline-flex shrink-0 items-center gap-1 rounded-md border border-border bg-background/80 px-1.5 py-1 text-[10px] font-medium leading-none text-muted-foreground" title={`Aggiornato ${formatRelativeTime(slip.updatedAt)}`}><Clock3 aria-hidden="true" className="h-3 w-3"/><span>{formatRelativeTime(slip.updatedAt)}</span></span>}
                 {slip.isUrgent && <span className="shrink-0 rounded-full border border-red-300 bg-red-50 px-2 py-0.5 text-[10px] font-bold text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200">Urgente</span>}
               </div>
               <p className="mt-1 line-clamp-2 break-words text-xs leading-relaxed text-muted-foreground">{slip.content || "Foglio vuoto… ✏️"}</p>
               <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
                 <span className={cn("inline-flex min-h-6 items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold", slip.shelfId === "ordini" ? "border-sky-300 bg-sky-50 text-sky-900 dark:border-sky-900 dark:bg-sky-950 dark:text-sky-200" : slip.shelfId === "clienti" ? "border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-200" : slip.shelfId === "preventivi" ? "border-orange-300 bg-orange-50 text-orange-900 dark:border-orange-900 dark:bg-orange-950 dark:text-orange-200" : "border-border bg-secondary text-secondary-foreground")}>{getCategoryLabel(slip.shelfId)}</span>
-                <span className="inline-flex items-center gap-1 text-[10px] text-muted-foreground">🕐 {formatRelativeTime(slip.updatedAt)}</span>
+                {!["preventivi", "ordini"].includes(slip.shelfId) && <span className="inline-flex items-center gap-1 text-[10px] text-muted-foreground">🕐 {formatCompactRelativeTime(slip.updatedAt)}</span>}
                 {status && <span className={cn("inline-flex min-h-6 items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold", statusStyle)}>{status}</span>}
                 {hasCreatedOrder && <span className="inline-flex min-h-6 items-center rounded-full border border-primary/40 bg-primary/10 px-2 py-0.5 text-[10px] font-bold text-foreground">Ordine creato</span>}
                 {slipTasks[slip.id]?.dueDate && <span className="inline-flex min-h-6 items-center rounded-full border border-border bg-secondary px-2 py-0.5 text-[10px] font-medium text-secondary-foreground">Scadenza {slipTasks[slip.id].dueDate}</span>}

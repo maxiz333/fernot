@@ -157,6 +157,8 @@
   color: var(--foreground);
   caret-color: var(--primary);
 }
+.fernot-header-scroll { max-width: 100%; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: none; }
+.fernot-header-scroll::-webkit-scrollbar { display: none; }
 .dark .fernot-paper-note {
   background-color: oklch(0.12 0.005 85);
   background-image: linear-gradient(to right, color-mix(in oklab, white 12%, transparent) 1px, transparent 1px), linear-gradient(to bottom, color-mix(in oklab, white 12%, transparent) 1px, transparent 1px);

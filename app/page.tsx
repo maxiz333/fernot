@@ -1,7 +1,6 @@
 "use client"
 
 import { useCallback, useEffect, useState } from "react"
-import { CustomShelvesMenu } from "@/components/lavagna/custom-shelves-menu"
 import { SlipList } from "@/components/lavagna/slip-list"
 import { SlipEditor } from "@/components/lavagna/slip-editor"
 import { QuickActions } from "@/components/lavagna/quick-actions"
@@ -85,6 +84,13 @@ export default function LavagnaPage() {
   }, [subscribeToSlips, operatorReady])
 
   useEffect(() => {
+    if (!operatorReady) return
+    const retryLocalEdits = () => Object.keys(useStore.getState().pendingSlipEdits).forEach((id) => { void useStore.getState().saveSlip(id) })
+    window.addEventListener("online", retryLocalEdits)
+    return () => window.removeEventListener("online", retryLocalEdits)
+  }, [operatorReady])
+
+  useEffect(() => {
     try { applyTheme(window.localStorage.getItem("fernot-theme") === "dark" ? "dark" : "light") }
     catch { applyTheme("light") }
   }, [])
@@ -94,20 +100,20 @@ export default function LavagnaPage() {
   return (
     <div className="flex h-dvh flex-col overflow-x-clip bg-background">
       {/* Compact header: actions stay within reach on narrow screens. */}
-      <header className="relative z-20 flex min-h-14 shrink-0 flex-wrap items-center justify-between gap-x-2 gap-y-2 border-b border-border bg-card px-2 py-2 shadow-sm sm:flex-nowrap sm:px-4 sm:py-0">
-        <div className="flex min-w-0 items-center gap-2 sm:gap-3">
-          <div className="flex min-w-0 items-center gap-2 sm:gap-3"><div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-sm sm:h-10 sm:w-10"><span className="text-lg">🔧</span></div><div className="min-w-0"><h1 className="text-base font-bold text-foreground sm:text-lg">Fernot</h1><p className="hidden text-[9px] leading-tight text-muted-foreground sm:block">Demo sintetica · le modifiche si azzerano al ricaricamento</p></div></div>
-          <div className="hidden sm:block"><CustomShelvesMenu activeShelfId={activeSidebarShelfId} onSelect={(id) => { chooseShelf(id); setDesktopSlipListVisible(true) }} /></div>
-        </div>
-        <div className="order-last flex w-full min-w-0 flex-none sm:order-none sm:mx-3 sm:w-auto sm:flex-1 sm:max-w-md"><SearchBar /></div>
-        <div className="ml-auto flex shrink-0 items-center gap-0.5 sm:gap-1">
-          <div className="sm:hidden"><CustomShelvesMenu activeShelfId={activeSidebarShelfId} onSelect={(id) => { chooseShelf(id); setDesktopSlipListVisible(true) }} /></div>
+      <header className="relative z-20 min-w-0 shrink-0 overflow-hidden border-b border-border bg-card shadow-sm">
+        <div className="fernot-header-scroll px-2 py-2 sm:px-4 sm:py-1">
+        <div className="flex w-max min-w-full flex-nowrap items-center gap-2 sm:gap-3">
+          <div className="flex shrink-0 items-center gap-2 sm:gap-3"><div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-sm sm:h-10 sm:w-10"><span className="text-lg">🔧</span></div><div className="shrink-0"><h1 className="text-base font-bold text-foreground sm:text-lg">Fernot</h1><p className="hidden text-[9px] leading-tight text-muted-foreground sm:block">Demo sintetica · le modifiche si azzerano al ricaricamento</p></div></div>
+          <div className="w-56 shrink-0 sm:mx-2 sm:w-auto sm:min-w-[12rem] sm:flex-1 sm:max-w-md"><SearchBar /></div>
+          <div className="flex w-max shrink-0 items-center gap-0.5 sm:gap-1">
           <Button variant="ghost" size="icon" onClick={() => { setPanelMode("today"); setMobileView("list") }} className={cn("relative h-9 w-9 sm:h-10 sm:w-10", panelMode === "today" && "bg-primary/15 text-primary")} aria-label={`Oggi, ${todayCount} attività`} title="Oggi"><CalendarCheck2 className="h-4 w-4" /><span className="sr-only">Oggi</span><span className="absolute -right-0.5 -top-0.5 min-w-4 rounded-full bg-primary px-1 text-[9px] leading-4 text-primary-foreground">{todayCount}</span></Button>
           <Button variant="ghost" size="icon" onClick={() => { setPanelMode("calendar"); setMobileView("list") }} className={cn("h-9 w-9 sm:h-10 sm:w-10", panelMode === "calendar" && "bg-primary/15 text-primary")} aria-label="Calendario" title="Calendario"><CalendarDays className="h-4 w-4" /><span className="sr-only">Calendario</span></Button>
           <Button variant="ghost" size="icon" onClick={() => { setPanelMode("trash"); setMobileView("list") }} className={cn("relative h-9 w-9 sm:h-10 sm:w-10", panelMode === "trash" && "bg-primary/15 text-primary")} aria-label={`Cestino, ${trash.length} fogli`} title="Cestino"><Trash2 className="h-4 w-4" /><span className="sr-only">Cestino</span>{trash.length > 0 && <span className="absolute -right-0.5 -top-0.5 min-w-4 rounded-full bg-secondary px-1 text-[9px] leading-4 text-secondary-foreground">{trash.length}</span>}</Button>
           <Button variant="ghost" size="icon" onClick={() => applyTheme(theme === "dark" ? "light" : "dark")} className="h-9 w-9 sm:h-10 sm:w-10" aria-label={`Tema ${theme === "dark" ? "scuro" : "chiaro"}; passa al tema ${theme === "dark" ? "chiaro" : "scuro"}`} title={theme === "dark" ? "Tema chiaro" : "Tema scuro"}>{theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}<span className="sr-only">{theme === "dark" ? "Tema chiaro" : "Tema scuro"}</span></Button>
-          <DropdownMenu><DropdownMenuTrigger asChild><Button variant="ghost" size="sm" className="h-9 max-w-28 gap-1 px-2 sm:h-10 sm:max-w-40 sm:px-3" aria-label={`Operatore attivo: ${operatorName}`} title={`Operatore (${operatorName})`}><UserRound className="h-4 w-4 shrink-0"/><span className="truncate text-xs">{operatorName}</span></Button></DropdownMenuTrigger><DropdownMenuContent align="end" className="w-56"><DropdownMenuItem onSelect={() => { clearLocalOperatorSession(); setOperatorReady(false) }} className="min-h-11 gap-2"><LogOut className="h-4 w-4"/>Cambia operatore</DropdownMenuItem><DropdownMenuItem onSelect={() => { try { setProfileLink(buildSharedOperatorLink()); setProfileLinkMessage(""); setProfileLinkOpen(true) } catch (error) { setProfileLinkMessage(error instanceof Error ? error.message : "Impossibile creare il link."); setProfileLinkOpen(true) } }} className="min-h-11 gap-2"><Share2 className="h-4 w-4"/>Crea link profili</DropdownMenuItem></DropdownMenuContent></DropdownMenu>
+          <DropdownMenu><DropdownMenuTrigger asChild><Button variant="ghost" size="sm" className="h-9 w-max shrink-0 gap-1 px-2 sm:h-10 sm:px-3" aria-label={`Operatore attivo: ${operatorName}`} title={`Operatore (${operatorName})`}><UserRound className="h-4 w-4 shrink-0"/><span className="whitespace-nowrap text-xs">{operatorName}</span></Button></DropdownMenuTrigger><DropdownMenuContent align="end" className="w-56"><DropdownMenuItem onSelect={() => { clearLocalOperatorSession(); setOperatorReady(false) }} className="min-h-11 gap-2"><LogOut className="h-4 w-4"/>Cambia operatore</DropdownMenuItem><DropdownMenuItem onSelect={() => { try { setProfileLink(buildSharedOperatorLink()); setProfileLinkMessage(""); setProfileLinkOpen(true) } catch (error) { setProfileLinkMessage(error instanceof Error ? error.message : "Impossibile creare il link."); setProfileLinkOpen(true) } }} className="min-h-11 gap-2"><Share2 className="h-4 w-4"/>Crea link profili</DropdownMenuItem></DropdownMenuContent></DropdownMenu>
           <Button variant="ghost" size="icon" onClick={() => setDesktopSlipListVisible((prev) => !prev)} className="hidden shrink-0 hover:bg-primary/10 sm:inline-flex" aria-label="Mostra o nascondi lista fogli">{desktopSlipListVisible ? <PanelLeftClose className="h-5 w-5" /> : <PanelLeftOpen className="h-5 w-5" />}</Button>
+          </div>
+        </div>
         </div>
       </header>
       <nav aria-label="Categorie" className="flex min-w-0 shrink-0 items-center gap-1 border-b border-border bg-card px-2 py-2 sm:gap-2 sm:px-3 lg:px-6">
@@ -136,7 +142,7 @@ export default function LavagnaPage() {
               </h2>
               {isLoading && <span className="text-[10px] text-muted-foreground">Caricamento...</span>}
             </div>
-            {activeSlipId && (
+            {activeSlipId && !["preventivi", "ordini", "clienti", "note"].includes(activeSidebarShelfId ?? "") && (
               <Button
                 variant="ghost"
                 size="sm"

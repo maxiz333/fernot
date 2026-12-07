@@ -54,7 +54,7 @@ function replaceField(content: string, labels: string[], label: string, value: s
   const escaped = labels.map((item) => item.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s*"))
   const pattern = new RegExp(`^([ \\t]*(?:${escaped.join("|")})[ \\t]*:)[ \\t]*.*$`, "im")
   if (pattern.test(content)) return content.replace(pattern, `$1 ${value}`)
-  return `${content}${content && !content.endsWith("\\n") ? "\\n" : ""}${label}: ${value}`
+  return `${content}${content && !content.endsWith("\n") ? "\n" : ""}${label}: ${value}`
 }
 
 function categoryFor(slip: Slip, shelves: { id: string; name: string }[]): string {
@@ -145,7 +145,7 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
       autosaveTimeoutRef.current = setTimeout(() => {
         autosaveTimeoutRef.current = null
         void saveSlip(slipId)
-      }, 500)
+      }, 1000)
     },
     [saveSlip]
   )
@@ -310,7 +310,11 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
   useEffect(() => {
     const currentSlip = useStore.getState().slips.find((slip) => slip.id === activeSlipId)
     const currentDraft = activeSlipId ? useStore.getState().draftContactInfo[activeSlipId] : undefined
-    setContactPanelOpen(Boolean(currentSlip?.shelfId === "preventivi" && currentDraft && !currentDraft.contactId && !currentDraft.name && !currentDraft.phone))
+    setContactPanelOpen(Boolean(
+      currentSlip && (currentSlip.shelfId === "preventivi" || currentSlip.shelfId === "ordini")
+      || currentSlip?.shelfId === "clienti" && currentSlip.title === "Nuovo Contatto"
+      || currentSlip?.shelfId === "preventivi" && currentDraft && !currentDraft.contactId && !currentDraft.name && !currentDraft.phone
+    ))
     setOrganizeOpen(false)
     setRelationshipsOpen(false)
     setLinkDialogOpen(false)
@@ -321,6 +325,16 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
     setConversionDialogOpen(false)
     setRelatedError(null)
   }, [activeSlipId])
+
+  const previousSlipIdRef = useRef<string | null>(activeSlipId)
+  useEffect(() => {
+    const previousId = previousSlipIdRef.current
+    if (previousId && previousId !== activeSlipId) {
+      if (autosaveTimeoutRef.current) { clearTimeout(autosaveTimeoutRef.current); autosaveTimeoutRef.current = null }
+      void saveSlip(previousId)
+    }
+    previousSlipIdRef.current = activeSlipId
+  }, [activeSlipId, saveSlip])
 
   const handleGuideEnter = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return
@@ -507,6 +521,16 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
     } finally { contactBusyRef.current = false }
   }
 
+  const draftNameForEffect = activeSlip ? draftContactInfo[activeSlip.id]?.name : undefined
+  const draftPhoneForEffect = activeSlip ? draftContactInfo[activeSlip.id]?.phone : undefined
+  useEffect(() => {
+    if (!activeSlip || (activeSlip.shelfId !== "preventivi" && activeSlip.shelfId !== "ordini")) return
+    const draft = draftContactInfo[activeSlip.id]
+    if (!draft || draft.contactId || !draft.name.trim() || !draft.phone.trim()) return
+    const timer = window.setTimeout(() => { void saveDraftContact() }, 1000)
+    return () => window.clearTimeout(timer)
+  }, [activeSlip?.id, activeSlip?.shelfId, draftNameForEffect, draftPhoneForEffect])
+
   const saveContactSheet = async () => {
     if (!activeSlip || !isContact || isReadOnly) return
     const draft = useStore.getState().draftContactInfo[activeSlip.id]
@@ -583,8 +607,8 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
               {contactPanelOpen ? <ChevronUp className="ml-auto h-4 w-4 shrink-0"/> : <ChevronDown className="ml-auto h-4 w-4 shrink-0"/>}
             </button>
             {contactPanelOpen && <div id={`contact-fields-${activeSlip.id}`} className="grid gap-2 border-t border-border p-3 sm:grid-cols-2">
-              <label className="grid min-w-0 gap-1 text-xs font-semibold text-muted-foreground">Nome<input aria-label={isContact ? "Nome contatto" : "Nome cliente"} value={contactName} disabled={isReadOnly || (isWorkSlip && (Boolean(draftContact?.contactId) || existingContacts.length > 0))} onChange={(event) => draftContact ? setDraftContactField(activeSlip.id, "name", event.target.value) : void updateSlip(activeSlip.id, { content: replaceField(activeSlip.content, isContact ? ["Nome", "Nome e cognome"] : ["Nome", "Nome e cognome", "Cliente"], "Nome", event.target.value) }, { persist: false })} onBlur={() => { if (draftContact) { if (!isContact) void saveDraftContact() } else flushAutosave(activeSlip.id) }} placeholder={isContact ? "Nome e cognome" : "Nome cliente"} className="h-10 min-w-0 rounded-lg border border-input bg-background px-3 text-sm font-normal text-foreground disabled:opacity-80"/></label>
-              <label className="grid min-w-0 gap-1 text-xs font-semibold text-muted-foreground">Telefono<input aria-label={isContact ? "Telefono contatto" : "Telefono cliente"} type="tel" inputMode="tel" value={contactPhone} disabled={isReadOnly || (isWorkSlip && (Boolean(draftContact?.contactId) || existingContacts.length > 0))} onChange={(event) => draftContact ? setDraftContactField(activeSlip.id, "phone", event.target.value) : void updateSlip(activeSlip.id, { content: replaceField(activeSlip.content, ["Telefono", "Cellulare", "Recapito"], "Telefono", event.target.value) }, { persist: false })} onBlur={() => { if (draftContact) { if (!isContact) void saveDraftContact() } else flushAutosave(activeSlip.id) }} placeholder="Numero di telefono" className="h-10 min-w-0 rounded-lg border border-input bg-background px-3 text-sm font-normal text-foreground disabled:opacity-80"/></label>
+              <label className="grid min-w-0 gap-1 text-xs font-semibold text-muted-foreground">Nome<input aria-label={isContact ? "Nome contatto" : "Nome cliente"} value={contactName} disabled={isReadOnly || (isWorkSlip && (Boolean(draftContact?.contactId) || existingContacts.length > 0))} onChange={(event) => { if (draftContact) { setDraftContactField(activeSlip.id, "name", event.target.value); if (isContact) { void updateSlip(activeSlip.id, { content: replaceField(activeSlip.content, ["Nome", "Nome e cognome"], "Nome", event.target.value) }, { persist: false }); queueAutosave(activeSlip.id) } } else { void updateSlip(activeSlip.id, { content: replaceField(activeSlip.content, isContact ? ["Nome", "Nome e cognome"] : ["Nome", "Nome e cognome", "Cliente"], "Nome", event.target.value) }, { persist: false }); queueAutosave(activeSlip.id) } }} onBlur={() => { if (draftContact) { if (!isContact) void saveDraftContact(); else flushAutosave(activeSlip.id) } else flushAutosave(activeSlip.id) }} placeholder={isContact ? "Nome e cognome" : "Nome cliente"} className="h-10 min-w-0 rounded-lg border border-input bg-background px-3 text-sm font-normal text-foreground disabled:opacity-80"/></label>
+              <label className="grid min-w-0 gap-1 text-xs font-semibold text-muted-foreground">Telefono<input aria-label={isContact ? "Telefono contatto" : "Telefono cliente"} type="tel" inputMode="tel" value={contactPhone} disabled={isReadOnly || (isWorkSlip && (Boolean(draftContact?.contactId) || existingContacts.length > 0))} onChange={(event) => { if (draftContact) { setDraftContactField(activeSlip.id, "phone", event.target.value); if (isContact) { void updateSlip(activeSlip.id, { content: replaceField(activeSlip.content, ["Telefono", "Cellulare", "Recapito"], "Telefono", event.target.value) }, { persist: false }); queueAutosave(activeSlip.id) } } else { void updateSlip(activeSlip.id, { content: replaceField(activeSlip.content, ["Telefono", "Cellulare", "Recapito"], "Telefono", event.target.value) }, { persist: false }); queueAutosave(activeSlip.id) } }} onBlur={() => { if (draftContact) { if (!isContact) void saveDraftContact(); else flushAutosave(activeSlip.id) } else flushAutosave(activeSlip.id) }} placeholder="Numero di telefono" className="h-10 min-w-0 rounded-lg border border-input bg-background px-3 text-sm font-normal text-foreground disabled:opacity-80"/></label>
               {isContact && draftContact && <Button type="button" onClick={() => void saveContactSheet()} disabled={isReadOnly} className="min-h-11 sm:col-span-2">Salva contatto</Button>}
               {isContact && contactSaveMessage && <p role="status" className="text-xs text-muted-foreground sm:col-span-2">{contactSaveMessage}</p>}
               {isWorkSlip && draftContact && <p className="text-[11px] text-muted-foreground sm:col-span-2">{draftContact.contactId ? "Contatto collegato a questa scheda." : "Il contatto viene collegato quando nome e telefono sono completi."} {contactSaveMessage}</p>}

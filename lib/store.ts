@@ -97,7 +97,7 @@ interface StoreState {
   quoteUndoRecords: Record<string, QuoteUndoRecord>
   trash: TrashedSlip[]
   allSlips: Slip[]
-  pendingSlipEdits: Record<string, Partial<Pick<Slip, "title" | "content" | "isUrgent" | "shelfId" | "type">>>
+  pendingSlipEdits: Record<string, PendingSlipEdit>
 
   // Actions
   addShelf: (name: string, icon?: string) => void
@@ -160,6 +160,38 @@ const linkDocId = (left: string, right: string) => [left, right].sort().map(enco
 const metaFromData = (data: Record<string, unknown>) => (data.appMeta && typeof data.appMeta === "object" ? data.appMeta as Record<string, unknown> : {})
 const persistedSlipFields = ["title", "content", "shelfId", "type", "isUrgent"] as const
 type PersistedSlipField = typeof persistedSlipFields[number]
+type EditableSlipFields = Partial<Pick<Slip, PersistedSlipField>>
+interface PendingSlipEdit { fields: EditableSlipFields; base: EditableSlipFields; saved?: EditableSlipFields }
+const pendingEditsStorageKey = "fernot-pending-slip-edits-v1"
+const contactDraftsStorageKey = "fernot-contact-drafts-v1"
+const readContactDrafts = (): Record<string, DraftContactInfo> => {
+  if (typeof window === "undefined") return {}
+  try {
+    const parsed = JSON.parse(window.localStorage.getItem(contactDraftsStorageKey) ?? "{}") as Record<string, DraftContactInfo>
+    return Object.fromEntries(Object.entries(parsed).filter(([, draft]) => draft && typeof draft.name === "string" && typeof draft.phone === "string"))
+  } catch { return {} }
+}
+const persistContactDrafts = (drafts: Record<string, DraftContactInfo>) => {
+  if (typeof window === "undefined") return
+  try {
+    if (Object.keys(drafts).length) window.localStorage.setItem(contactDraftsStorageKey, JSON.stringify(drafts))
+    else window.localStorage.removeItem(contactDraftsStorageKey)
+  } catch { /* keep the in-memory draft if storage is unavailable */ }
+}
+const readPendingSlipEdits = (): Record<string, PendingSlipEdit> => {
+  if (typeof window === "undefined") return {}
+  try {
+    const parsed = JSON.parse(window.localStorage.getItem(pendingEditsStorageKey) ?? "{}") as Record<string, PendingSlipEdit>
+    return Object.fromEntries(Object.entries(parsed).filter(([, edit]) => edit && typeof edit === "object" && edit.fields && typeof edit.fields === "object" && edit.base && typeof edit.base === "object"))
+  } catch { return {} }
+}
+const persistPendingSlipEdits = (edits: Record<string, PendingSlipEdit>) => {
+  if (typeof window === "undefined") return
+  try {
+    if (Object.keys(edits).length) window.localStorage.setItem(pendingEditsStorageKey, JSON.stringify(edits))
+    else window.localStorage.removeItem(pendingEditsStorageKey)
+  } catch { /* keep the in-memory draft if browser storage is unavailable */ }
+}
 const changedFields = (desired: Pick<Slip, PersistedSlipField>, baseline: Pick<Slip, PersistedSlipField>) => Object.fromEntries(persistedSlipFields.filter((key) => desired[key] !== baseline[key]).map((key) => [key, desired[key]])) as Partial<Pick<Slip, PersistedSlipField>>
 const persistMeta = async (id: string, changes: Record<string, unknown>) => runTransaction(db, async (tx) => {
   const ref = doc(db, "slips", id)
@@ -249,13 +281,13 @@ export const useStore = create<StoreState>()((set, get) => ({
   slipTasks: {},
   slipStatuses: {},
   orderProgress: {},
-  draftContactInfo: {},
+  draftContactInfo: readContactDrafts(),
   structuredQuantities: {},
   slipOrigins: {},
   quoteUndoRecords: {},
   trash: [],
   allSlips: [],
-  pendingSlipEdits: {},
+  pendingSlipEdits: readPendingSlipEdits(),
 
   addShelf: (name, icon = "folder") => {
     const id = `shelf-${Date.now()}`
@@ -284,9 +316,21 @@ export const useStore = create<StoreState>()((set, get) => ({
     let slipRows: Slip[] = []
     let linkRows: Array<{ id: string; leftId: string; rightId: string; leftCaption?: string; rightCaption?: string }> = []
     const publish = () => {
-      // Keep local edits visible if the initial/reordered snapshot arrives before their save.
-      const pendingSlipEdits = get().pendingSlipEdits
-      const publishedSlips = slipRows.map((slip) => ({ ...slip, ...(pendingSlipEdits[slip.id] ?? {}) }))
+      // Keep unsaved local edits visible; retire them only when the server echoes the exact value.
+      const pendingSlipEdits = { ...get().pendingSlipEdits }
+      for (const slip of slipRows) {
+        const edit = pendingSlipEdits[slip.id]
+        if (!edit) continue
+        const fields = { ...edit.fields }, base = { ...edit.base }, saved = { ...(edit.saved ?? {}) }
+        for (const key of Object.keys(fields) as PersistedSlipField[]) {
+          if (slip[key] === fields[key] && !saveQueues.has(slip.id)) { delete fields[key]; delete base[key] }
+        }
+        for (const key of Object.keys(saved) as PersistedSlipField[]) if (slip[key] === saved[key] && !saveQueues.has(slip.id)) delete saved[key]
+        if (Object.keys(fields).length || Object.keys(saved).length) pendingSlipEdits[slip.id] = { fields, base, ...(Object.keys(saved).length ? { saved } : {}) }
+        else delete pendingSlipEdits[slip.id]
+      }
+      persistPendingSlipEdits(pendingSlipEdits)
+      const publishedSlips = slipRows.map((slip) => ({ ...slip, ...(pendingSlipEdits[slip.id]?.saved ?? {}), ...(pendingSlipEdits[slip.id]?.fields ?? {}) }))
       const slipLinks: Record<string, string[]> = {}
       const slipLinkCaptions: Record<string, Record<string, string>> = {}
       for (const edge of linkRows) {
@@ -312,7 +356,8 @@ export const useStore = create<StoreState>()((set, get) => ({
         if (meta.origin) origins[slip.id] = meta.origin as SlipOrigin
         if (meta.quoteUndo && typeof meta.quoteUndo === "object") undo[slip.id] = meta.quoteUndo as QuoteUndoRecord
       }
-      set((state) => ({ allSlips: slipRows, slips: active, trash, slipLinks, slipLinkCaptions, slipStatuses: statuses, orderProgress: progress, slipTasks: tasks, structuredQuantities: quantities, slipOrigins: origins, quoteUndoRecords: undo, activeSlipId: state.activeSlipId === null ? null : active.some((s) => s.id === state.activeSlipId) ? state.activeSlipId : active[0]?.id ?? null, isLoading: false, syncError: null }))
+      set((state) => ({ allSlips: slipRows, slips: active, pendingSlipEdits, trash, slipLinks, slipLinkCaptions, slipStatuses: statuses, orderProgress: progress, slipTasks: tasks, structuredQuantities: quantities, slipOrigins: origins, quoteUndoRecords: undo, activeSlipId: state.activeSlipId === null ? null : active.some((s) => s.id === state.activeSlipId) ? state.activeSlipId : active[0]?.id ?? null, isLoading: false, syncError: null }))
+      if (typeof navigator !== "undefined" && navigator.onLine) Object.keys(pendingSlipEdits).forEach((id) => { void get().saveSlip(id) })
     }
     const unsubscribeSlips = onSnapshot(
       slipsQuery,
@@ -456,23 +501,29 @@ export const useStore = create<StoreState>()((set, get) => ({
   setDraftContactField: (id, field, value) => set((state) => {
     const current = state.draftContactInfo[id]
     if (!current || current.contactId) return {}
-    return { draftContactInfo: { ...state.draftContactInfo, [id]: { ...current, [field]: value, [field === "name" ? "nameEdited" : "phoneEdited"]: true } } }
+    const draftContactInfo = { ...state.draftContactInfo, [id]: { ...current, [field]: value, [field === "name" ? "nameEdited" : "phoneEdited"]: true } }
+    persistContactDrafts(draftContactInfo)
+    return { draftContactInfo }
   }),
 
   prefillDraftContact: (id, details) => set((state) => {
     const current = state.draftContactInfo[id]
     if (!current || current.contactId) return {}
-    return { draftContactInfo: { ...state.draftContactInfo, [id]: {
+    const draftContactInfo = { ...state.draftContactInfo, [id]: {
       ...current,
       name: current.nameEdited || current.name ? current.name : details.name ?? current.name,
       phone: current.phoneEdited || current.phone ? current.phone : details.phone ?? current.phone,
-    } } }
+    } }
+    persistContactDrafts(draftContactInfo)
+    return { draftContactInfo }
   }),
 
   linkDraftContact: (id, contactId) => set((state) => {
     const current = state.draftContactInfo[id]
     if (!current || current.contactId) return {}
-    return { draftContactInfo: { ...state.draftContactInfo, [id]: { ...current, contactId } } }
+    const draftContactInfo = { ...state.draftContactInfo, [id]: { ...current, name: "", phone: "", nameEdited: false, phoneEdited: false, contactId } }
+    persistContactDrafts(draftContactInfo)
+    return { draftContactInfo }
   }),
 
   setOrderProgress: async (id, progress) => {
@@ -513,73 +564,68 @@ export const useStore = create<StoreState>()((set, get) => ({
     const shouldPersist = options?.persist ?? true
     const now = new Date()
     const baseline = get().allSlips.find((slip) => slip.id === id)
-    set((state) => ({
-      slips: state.slips.map((s) => (s.id === id ? { ...s, ...updates, updatedAt: now } : s)),
-      ...(!shouldPersist ? { pendingSlipEdits: { ...state.pendingSlipEdits, [id]: { ...state.pendingSlipEdits[id], ...updates } } } : {}),
-    }))
-
-    if (!shouldPersist) return
-
-    beginSaving(set)
-    try {
-      await runSerializedSave(id, async () => {
-        if (!baseline) throw new Error("slip_baseline_missing")
-        const desired = { ...baseline, ...updates }
-        const changed = changedFields(desired, baseline)
-        if (!Object.keys(changed).length) { set({ syncError: null }); return }
-        await runTransaction(db, async (tx) => {
-          const ref = doc(db, "slips", id), snap = await tx.get(ref)
-          if (!snap.exists()) throw new Error("slip_missing")
-          const remote = snap.data()
-          for (const key of Object.keys(changed) as PersistedSlipField[]) if (remote[key] !== baseline[key]) throw new Error("concurrent_edit_conflict")
-          tx.update(ref, { ...changed, updatedAt: serverTimestamp() })
-        })
-        set((state) => {
-          const pendingSlipEdits = { ...state.pendingSlipEdits }
-          const pending = { ...pendingSlipEdits[id] }
-          for (const key of Object.keys(changed) as PersistedSlipField[]) if (pending[key] === changed[key]) delete pending[key]
-          if (Object.keys(pending).length) pendingSlipEdits[id] = pending
-          else delete pendingSlipEdits[id]
-          return { allSlips: state.allSlips.map((slip) => slip.id === id ? { ...slip, ...changed, updatedAt: now } : slip), pendingSlipEdits }
-        })
-      })
-      set({ lastSavedAt: new Date(), syncError: null })
-    } catch (error) {
-      set({ syncError: error instanceof Error && error.message === "concurrent_edit_conflict" ? "Il foglio è stato modificato da un altro dispositivo. Ricarica prima di riprovare." : "Errore durante il salvataggio del foglio." })
-    } finally {
-      endSaving(set)
-    }
+    if (!baseline) { set({ syncError: "Il foglio non è ancora sincronizzato: le modifiche restano su questo dispositivo." }); return }
+    set((state) => {
+      const current = state.pendingSlipEdits[id] ?? { fields: {}, base: {}, saved: {} }
+      const fields = { ...current.fields, ...updates }
+      const base = { ...current.base }
+      const saved = { ...(current.saved ?? {}) }
+      for (const key of Object.keys(updates) as PersistedSlipField[]) {
+        const latestKnownValue = key in saved ? saved[key] : baseline[key]
+        delete saved[key]
+        if (!(key in base)) base[key] = latestKnownValue as never
+      }
+      const pendingSlipEdits = { ...state.pendingSlipEdits, [id]: { fields, base, ...(Object.keys(saved).length ? { saved } : {}) } }
+      persistPendingSlipEdits(pendingSlipEdits)
+      return { slips: state.slips.map((s) => s.id === id ? { ...s, ...updates, updatedAt: now } : s), pendingSlipEdits }
+    })
+    if (shouldPersist) await get().saveSlip(id)
   },
 
   saveSlip: async (id) => {
-    const slip = get().slips.find((s) => s.id === id)
-    const baseline = get().allSlips.find((s) => s.id === id)
-    if (!slip || !baseline) return
-
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      set({ syncError: "Offline: le modifiche sono conservate su questo dispositivo e si sincronizzeranno al ritorno della connessione." })
+      return
+    }
+    if (!get().pendingSlipEdits[id] || !Object.keys(get().pendingSlipEdits[id].fields).length) return
     beginSaving(set)
     try {
       await runSerializedSave(id, async () => {
-        const changed = changedFields(slip, baseline)
-        if (!Object.keys(changed).length) return
+        const currentEdit = get().pendingSlipEdits[id]
+        const baseline = get().allSlips.find((s) => s.id === id)
+        if (!currentEdit || !baseline) return
+        const changed = currentEdit.fields
+        const captured = { ...changed }
+        if (!Object.keys(captured).length) return
+        let committed: EditableSlipFields = {}
         await runTransaction(db, async (tx) => {
           const ref = doc(db, "slips", id), snap = await tx.get(ref)
           if (!snap.exists()) throw new Error("slip_missing")
           const remote = snap.data()
-          for (const key of Object.keys(changed) as PersistedSlipField[]) if (remote[key] !== baseline[key]) throw new Error("concurrent_edit_conflict")
-          tx.update(ref, { ...changed, updatedAt: serverTimestamp() })
+          for (const key of Object.keys(captured) as PersistedSlipField[]) {
+            if (remote[key] !== currentEdit.base[key] && remote[key] !== captured[key]) throw new Error("concurrent_edit_conflict")
+            if (remote[key] !== captured[key]) committed[key] = captured[key] as never
+          }
+          if (Object.keys(committed).length) tx.update(ref, { ...committed, updatedAt: serverTimestamp() })
         })
         set((state) => {
-          const pendingSlipEdits = { ...state.pendingSlipEdits }
-          const pending = { ...pendingSlipEdits[id] }
-          for (const key of Object.keys(changed) as PersistedSlipField[]) if (pending[key] === changed[key]) delete pending[key]
-          if (Object.keys(pending).length) pendingSlipEdits[id] = pending
-          else delete pendingSlipEdits[id]
-          return { allSlips: state.allSlips.map((item) => item.id === id ? { ...item, ...changed, updatedAt: new Date() } : item), pendingSlipEdits }
+          const pendingSlipEdits = { ...state.pendingSlipEdits }, latest = pendingSlipEdits[id]
+          if (latest) {
+            const fields = { ...latest.fields }, base = { ...latest.base }, saved = { ...(latest.saved ?? {}) }
+            for (const key of Object.keys(captured) as PersistedSlipField[]) {
+              if (fields[key] === captured[key]) { delete fields[key]; delete base[key]; saved[key] = captured[key] as never }
+              else if (key in committed) base[key] = committed[key] as never
+            }
+            if (Object.keys(fields).length || Object.keys(saved).length) pendingSlipEdits[id] = { fields, base, ...(Object.keys(saved).length ? { saved } : {}) }
+            else delete pendingSlipEdits[id]
+          }
+          persistPendingSlipEdits(pendingSlipEdits)
+          return { allSlips: state.allSlips.map((item) => item.id === id ? { ...item, ...committed, updatedAt: Object.keys(committed).length ? new Date() : item.updatedAt } : item), pendingSlipEdits }
         })
       })
       set({ lastSavedAt: new Date(), syncError: null })
     } catch (error) {
-      set({ syncError: error instanceof Error && error.message === "concurrent_edit_conflict" ? "Il foglio è stato modificato da un altro dispositivo. Ricarica prima di riprovare." : "Errore durante l'autosalvataggio." })
+      set({ syncError: error instanceof Error && error.message === "concurrent_edit_conflict" ? "Il foglio è stato modificato da un altro dispositivo. Le tue modifiche sono conservate qui; ricarica prima di riprovare." : "Errore durante l'autosalvataggio. Le modifiche sono conservate su questo dispositivo." })
     } finally {
       endSaving(set)
     }
