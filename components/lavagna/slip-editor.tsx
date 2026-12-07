@@ -1,3 +1,6 @@
+Warning: truncated output (original token count: 14548)
+Total output lines: 777
+
 "use client"
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
@@ -88,6 +91,7 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
     setSlipDueDate,
     slipStatuses,
     setSlipStatus,
+    flushSlipMeta,
     orderProgress,
     setOrderProgress,
     transformQuoteToOrder,
@@ -132,6 +136,7 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
   const titleRef = useRef<HTMLInputElement>(null)
   const contentRef = useRef<HTMLTextAreaElement>(null)
   const autosaveTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const metaAutosaveTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const flushOrderProgressDraft = useCallback((id?: string) => {
     const draft = orderProgressDraftRef.current
@@ -191,6 +196,19 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
     [saveSlip]
   )
 
+  const queueMetaAutosave = useCallback((slipId: string) => {
+    if (metaAutosaveTimeoutRef.current) clearTimeout(metaAutosaveTimeoutRef.current)
+    metaAutosaveTimeoutRef.current = setTimeout(() => {
+      metaAutosaveTimeoutRef.current = null
+      void flushSlipMeta(slipId)
+    }, 1000)
+  }, [flushSlipMeta])
+
+  const flushMetaAutosave = useCallback((slipId: string) => {
+    if (metaAutosaveTimeoutRef.current) { clearTimeout(metaAutosaveTimeoutRef.current); metaAutosaveTimeoutRef.current = null }
+    void flushSlipMeta(slipId)
+  }, [flushSlipMeta])
+
   const handleTitleChange = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
       if (!activeSlipId || isReadOnly) return
@@ -223,7 +241,7 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
       else if (!hints.ambiguousContact) void saveDraftContact()
     }
     if (hints.dueDate) {
-      if (!taskMeta?.dueDate) setSlipDueDate(activeSlipId, hints.dueDate)
+      if (!taskMeta?.dueDate) { void setSlipDueDate(activeSlipId, hints.dueDate); queueMetaAutosave(activeSlipId) }
       else if (taskMeta.dueDate !== hints.dueDate) setSuggestedDueDate(hints.dueDate)
     }
     if (hints.requestedQuantity !== undefined && activeSlip.shelfId === "ordini") {
@@ -380,9 +398,11 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
     }
     return () => {
       flushOrderProgressDraft(activeSlipId ?? undefined)
+      if (metaAutosaveTimeoutRef.current) { clearTimeout(metaAutosaveTimeoutRef.current); metaAutosaveTimeoutRef.current = null }
+      if (activeSlipId) void flushSlipMeta(activeSlipId)
       if (orderProgressTimerRef.current) { clearTimeout(orderProgressTimerRef.current); orderProgressTimerRef.current = null }
     }
-  }, [activeSlipId, flushOrderProgressDraft])
+  }, [activeSlipId, flushOrderProgressDraft, flushSlipMeta])
 
   const previousSlipIdRef = useRef<string | null>(activeSlipId)
   useEffect(() => {
@@ -460,192 +480,8 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
 
   const createOrder = () => {
     if (existingContacts.length > 1) { setContactChoiceMode("ordine"); return }
-    void createRelated("ordine", existingContacts[0]?.id)
-  }
-
-  const connectSelectedSlips = async () => {
-    if (!activeSlipId || !selectedLinkIds.length || relatedBusy) return
-    setRelatedBusy(true)
-    setRelatedError(null)
-    setLinkSelectionError(null)
-    try {
-      const selected = useStore.getState().slips.filter((slip) => selectedLinkIds.includes(slip.id))
-      const selectedContacts = selected.filter((slip) => slip.shelfId === "clienti")
-      if (isWorkSlip && selectedContacts.length > 1) throw new Error("multiple_customer_contacts")
-      await linkSlipsTogether([activeSlipId, ...selectedLinkIds])
-      if (useStore.getState().syncError) throw new Error("link_save_failed")
-      if (isWorkSlip && selectedContacts.length === 1) {
-        const contact = selectedContacts[0]
-        const contactDraft = useStore.getState().draftContactInfo[contact.id]
-        prefillDraftContact(activeSlipId, {
-          name: contactDraft?.name || fieldValue(contact.content, ["Nome", "Nome e cognome"]) || contact.title,
-          phone: contactDraft?.phone || fieldValue(contact.content, ["Telefono", "Cellulare", "Recapito"]),
-        })
-        linkDraftContact(activeSlipId, contact.id)
-        setContactPanelOpen(true)
-        setContactSaveMessage("Contatto collegato")
-      }
-      setLinkDialogOpen(false)
-      setSelectedLinkIds([])
-      setLinkSearch("")
-    } catch {
-      setRelatedError("Non sono riuscito a salvare i collegamenti. Riprova.")
-    } finally {
-      setRelatedBusy(false)
-    }
-  }
-
-  const moveQuoteToOrders = async () => {
-    if (!activeSlipId || relatedBusy || conversionBusyRef.current || isReadOnly) return
-    conversionBusyRef.current = true
-    setRelatedBusy(true)
-    setRelatedError(null)
-    try {
-      if (autosaveTimeoutRef.current) { clearTimeout(autosaveTimeoutRef.current); autosaveTimeoutRef.current = null }
-      await saveSlip(activeSlipId)
-      if (useStore.getState().syncError) {
-        setRelatedError("Salva le ultime modifiche prima di trasformare questo preventivo.")
-        return
-      }
-      const moved = await transformQuoteToOrder(activeSlipId)
-      if (!moved) {
-        setRelatedError("Spostamento non riuscito: il preventivo è rimasto invariato.")
-        return
-      }
-      onOpenLinked(activeSlipId, "ordini")
-    } finally {
-      conversionBusyRef.current = false
-      setRelatedBusy(false)
-    }
-  }
-
-  const undoQuoteMove = async () => {
-    if (!activeSlip || activeSlip.shelfId !== "ordini" || slipOrigins[activeSlip.id] !== "preventivo" || relatedBusy || isReadOnly) return
-    setRelatedBusy(true)
-    setRelatedError(null)
-    try {
-      if (autosaveTimeoutRef.current) { clearTimeout(autosaveTimeoutRef.current); autosaveTimeoutRef.current = null }
-      await saveSlip(activeSlip.id)
-      if (useStore.getState().syncError) {
-        setRelatedError("Salva le ultime modifiche prima di riportare la scheda in Preventivi.")
-        return
-      }
-      const result = await undoQuoteToOrder(activeSlip.id)
-      if (result === "ok") {
-        setRelatedError(null)
-        onOpenLinked(activeSlip.id, "preventivi")
-      } else if (result === "conflict") {
-        setRelatedError("Ritorno non eseguito: la scheda è stata spostata o modificata in conflitto. Resta in Ordini.")
-      } else if (result === "missing") {
-        setRelatedError("Ritorno non eseguito: la scheda è nel cestino o non è disponibile.")
-      } else {
-        setRelatedError("Ritorno non riuscito: la scheda resta in Ordini. Riprova.")
-      }
-    } finally {
-      setRelatedBusy(false)
-    }
-  }
-
-  const saveDraftContact = async () => {
-    if (!activeSlip || activeSlip.shelfId === "clienti" || contactBusyRef.current || isReadOnly) return
-    const currentDraft = useStore.getState().draftContactInfo[activeSlip.id]
-    if (!currentDraft || currentDraft.contactId) return
-    const name = currentDraft.name.trim()
-    const phone = normalizePhoneNumber(currentDraft.phone)
-    if (!name || !phone) return
-    if (!isValidPhoneNumber(phone)) { setContactSaveMessage("Controlla il numero di telefono (7–15 cifre). "); return }
-    contactBusyRef.current = true
-    setContactSaveMessage(null)
-    try {
-      const matches = useStore.getState().slips.filter((slip) => slip.id !== activeSlip.id && slip.shelfId === "clienti" && normalizePhoneNumber(useStore.getState().draftContactInfo[slip.id]?.phone || labeledPhoneFromSlip(slip) || "") === phone)
-      let contactId: string
-      if (matches.length > 1) {
-        setContactSaveMessage("Più contatti hanno questo numero: collega quello corretto da Collegati.")
-        return
-      }
-      if (matches.length === 1) contactId = matches[0].id
-      else {
-        contactId = await addSlip({ shelfId: "clienti", type: "contatto", title: name, content: "" }, { activate: false })
-        setDraftContactField(contactId, "name", name)
-        setDraftContactField(contactId, "phone", currentDraft.phone.trim())
-        if (!useStore.getState().slips.some((slip) => slip.id === contactId)) throw new Error("contact_creation_failed")
-      }
-      await linkSlipsTogether([activeSlip.id, contactId])
-      linkDraftContact(activeSlip.id, contactId)
-      await labelSlipLink(activeSlip.id, contactId, matches.length ? "Contatto" : "Contatto creato", matches.length ? "Pratica collegata" : "Pratica collegata")
-      setContactSaveMessage(matches.length ? "Contatto esistente collegato" : "Contatto creato e collegato")
-    } catch {
-      setContactSaveMessage("Non è stato possibile creare il contatto. Riprova.")
-    } finally { contactBusyRef.current = false }
-  }
-
-  const draftNameForEffect = activeSlip ? draftContactInfo[activeSlip.id]?.name : undefined
-  const draftPhoneForEffect = activeSlip ? draftContactInfo[activeSlip.id]?.phone : undefined
-  useEffect(() => {
-    if (!activeSlip || (activeSlip.shelfId !== "preventivi" && activeSlip.shelfId !== "ordini")) return
-    const draft = draftContactInfo[activeSlip.id]
-    if (!draft || draft.contactId || !draft.name.trim() || !draft.phone.trim()) return
-    const timer = window.setTimeout(() => { void saveDraftContact() }, 1000)
-    return () => window.clearTimeout(timer)
-  }, [activeSlip?.id, activeSlip?.shelfId, draftNameForEffect, draftPhoneForEffect])
-
-  const saveContactSheet = async () => {
-    if (!activeSlip || !isContact || isReadOnly) return
-    const draft = useStore.getState().draftContactInfo[activeSlip.id]
-    const name = draft?.name.trim() || fieldValue(activeSlip.content, ["Nome", "Nome e cognome"])
-    const phoneRaw = draft?.phone.trim() || fieldValue(activeSlip.content, ["Telefono", "Cellulare", "Recapito"])
-    const phone = normalizePhoneNumber(phoneRaw)
-    if (phone && !isValidPhoneNumber(phone)) { setContactSaveMessage("Controlla il numero di telefono (7–15 cifre)."); return }
-    if (phone) {
-      const duplicate = useStore.getState().slips.find((slip) => slip.id !== activeSlip.id && slip.shelfId === "clienti" && normalizePhoneNumber(useStore.getState().draftContactInfo[slip.id]?.phone || labeledPhoneFromSlip(slip) || "") === phone)
-      if (duplicate) { setContactSaveMessage(`Numero già presente in «${duplicate.title}»: controlla prima di salvare.`); return }
-    }
-    if (draft) {
-      if (name) setDraftContactField(activeSlip.id, "name", name)
-      if (phoneRaw) setDraftContactField(activeSlip.id, "phone", phoneRaw)
-    }
-    if (name && activeSlip.title === "Nuovo Contatto") await updateSlip(activeSlip.id, { title: name }, { persist: false })
-    await saveSlip(activeSlip.id)
-    setContactSaveMessage("Contatto salvato")
-  }
-
-  if (!activeSlip) {
-    return (
-      <div className="flex h-full items-center justify-center bg-gradient-to-br from-card via-card to-secondary/30">
-        <div className="text-center p-8">
-          <div className="mx-auto mb-6 h-24 w-24 rounded-3xl bg-gradient-to-br from-primary/20 to-accent/20 flex items-center justify-center shadow-lg">
-            <span className="text-5xl">📝</span>
-          </div>
-          <h3 className="text-xl font-bold text-foreground mb-2">Nessun foglio selezionato</h3>
-          <p className="text-sm text-muted-foreground max-w-xs mx-auto">
-            Seleziona un foglio dalla lista oppure creane uno nuovo con il pulsante <span className="inline-flex items-center gap-1 bg-primary/10 text-primary px-2 py-0.5 rounded-full text-xs font-semibold">➕</span>
-          </p>
-        </div>
-      </div>
-    )
-  }
-
-  return (
-    <div
-      className="flex h-full flex-col bg-card"
-    >
-      {/* Editor header */}
-      <div className="flex min-h-14 shrink-0 items-center justify-between gap-2.5 border-b border-border bg-card px-3 py-2.5 sm:px-5">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <span className="max-w-[45vw] truncate rounded-full bg-secondary px-3 py-1.5 text-xs font-semibold text-secondary-foreground">{activeShelf?.name || "Generale"}</span>
-          <span className={cn("inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold", saveStatusClass)} aria-live="polite">
-            <span className={cn("h-2 w-2 rounded-full", saveStatusDotClass)} />{saveStatusText}
-          </span>
-        </div>
-        <Button variant="ghost" size="icon" onClick={handleCloseSlip} className="h-11 w-11 shrink-0 rounded-xl" title="Chiudi foglio" aria-label="Chiudi foglio"><X className="h-4 w-4" /></Button>
-      </div>
-
-      {/* Scheda: comandi compatti sopra la nota quadrettata */}
-      <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-8 sm:py-6">
-        <div className="mx-auto max-w-2xl">
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <input ref={titleRef} aria-label="Titolo del foglio" type="text" value={focusTitleId === activeSlip.id && titleDefault === activeSlip.title ? "" : activeSlip.title} onChange={handleTitleChange} onBlur={() => { handleTitleBlur(); handleNoteBlur() }} readOnly={isReadOnly} placeholder={activeSlip.shelfId === "preventivi" && activeSlip.type === "preventivo" ? "Nuovo preventivo…" : activeSlip.shelfId === "ordini" ? "Nuovo ordine…" : "Nome del foglio"} className={cn("min-w-0 flex-1 border-0 bg-transparent px-0 py-2 text-2xl font-bold leading-tight text-foreground placeholder:text-muted-foreground/55 focus:outline-none focus:ring-0 sm:text-3xl", isReadOnly && "cursor-default")} />
-            {["preventivi", "ordini", "note"].includes(activeSlip.shelfId) && <Button type="button" variant="outline" aria-pressed={activeSlip.isUrgent} aria-label={activeSlip.isUrgent ? "🔥 Urgente, attivo. Disattiva" : "🔥 Urgente, disattivato. Attiva"} title={activeSlip.isUrgent ? "Disattiva urgenza" : "Segna urgente senza impostare una scadenza"} disabled={isReadOnly} onClick={() => void updateSlip(activeSlip.id, { isUrgent: !activeSlip.isUrgent })} className={cn("h-10 shrink-0 gap-1.5 rounded-xl px-3 text-sm font-semibold", activeSlip.isUrgent ? "border-red-300 bg-red-50 text-red-800 hover:bg-red-100 dark:border-red-900 dark:bg-red-950 dark:text-red-200 dark:hover:bg-red-900" : "border-border bg-secondary/40 text-muted-foreground hover:bg-secondary")}><Flame aria-hidden="true" className={cn("h-4 w-4", activeSlip.isUrgent && "fill-red-500 text-red-600 dark:fill-red-400 dark:text-red-300")}/><span>Urgente</span></Button>}
+    void createRelated("ordine", existing…2548 tokens truncated…ext-2xl font-bold leading-tight text-foreground placeholder:text-muted-foreground/55 focus:outline-none focus:ring-0 sm:text-3xl", isReadOnly && "cursor-default")} />
+            {["preventivi", "ordini", "note"].includes(activeSlip.shelfId) && <Button type="button" variant="outline" aria-pressed={activeSlip.isUrgent} aria-label={activeSlip.isUrgent ? "🔥 Urgente, attivo. Disattiva" : "🔥 Urgente, disattivato. Attiva"} title={activeSlip.isUrgent ? "Disattiva urgenza" : "Segna urgente senza impostare una scadenza"} disabled={isReadOnly} onClick={() => { void updateSlip(activeSlip.id, { isUrgent: !activeSlip.isUrgent }, { persist: false }); queueAutosave(activeSlip.id) }} onBlur={() => flushAutosave(activeSlip.id)} className={cn("h-10 shrink-0 gap-1.5 rounded-xl px-3 text-sm font-semibold", activeSlip.isUrgent ? "border-red-300 bg-red-50 text-red-800 hover:bg-red-100 dark:border-red-900 dark:bg-red-950 dark:text-red-200 dark:hover:bg-red-900" : "border-border bg-secondary/40 text-muted-foreground hover:bg-secondary")}><Flame aria-hidden="true" className={cn("h-4 w-4", activeSlip.isUrgent && "fill-red-500 text-red-600 dark:fill-red-400 dark:text-red-300")}/><span>Urgente</span></Button>}
             {activeSlip.shelfId === "ordini" && slipOrigins[activeSlip.id] === "preventivo" && <button type="button" data-testid="converted-order-marker" disabled={relatedBusy || isReadOnly} onClick={() => void undoQuoteMove()} aria-label="✓ In ordine: tocca per riportare in Preventivi" title="Tocca per riportare lo stesso foglio in Preventivi" className="inline-flex h-10 shrink-0 items-center rounded-full border border-emerald-300 bg-emerald-50 px-2 text-xs font-bold text-emerald-900 disabled:opacity-60 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-100">✓ In ordine</button>}
           </div>
           <div className="mt-1"><span className="inline-flex rounded-full bg-secondary px-2.5 py-1 text-xs font-medium text-secondary-foreground">{categoryLabel}</span></div>
@@ -686,8 +522,8 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
           </div>
           {relatedError && <p role="alert" className="mt-2 text-sm text-destructive">{relatedError}</p>}
           {organizeOpen && <section aria-label="Organizza" className="mt-1 grid gap-3 rounded-xl border border-border bg-secondary/20 p-3 sm:grid-cols-2">
-            <div className="flex min-w-0 flex-wrap items-center gap-2"><label htmlFor="slip-due-date" className="w-full text-xs font-semibold text-muted-foreground">Scadenza / promemoria</label><Input id="slip-due-date" type="date" value={taskMeta?.dueDate ?? ""} disabled={isReadOnly} onChange={(event) => activeSlipId && setSlipDueDate(activeSlipId, event.target.value || null)} className="h-10 min-w-0 flex-1 rounded-xl"/><Button type="button" size="icon" variant={taskMeta?.dueDate === localTodayKey ? "default" : "outline"} disabled={isReadOnly} onClick={() => activeSlipId && setSlipDueDate(activeSlipId, taskMeta?.dueDate === localTodayKey ? null : localTodayKey)} className="h-10 w-10 rounded-xl" aria-label="Segna da fare oggi"><CalendarDays className="h-4 w-4"/></Button></div>
-            {(activeShelf?.id === "preventivi" || activeShelf?.id === "ordini") && <label className="grid gap-1 text-xs font-semibold text-muted-foreground">Stato<select id="slip-work-status" disabled={isReadOnly} value={slipStatuses[activeSlip.id] ?? (activeShelf.id === "preventivi" ? "bozza" : "da_ordinare")} onChange={(event) => setSlipStatus(activeSlip.id, event.target.value as "bozza" | "inviato" | "accettato" | "rifiutato" | "da_ordinare" | "ordinato" | "completato")} className="min-h-10 rounded-xl border border-input bg-background px-3 text-sm text-foreground">{activeShelf.id === "preventivi" ? <><option value="bozza">Bozza</option><option value="inviato">Inviato</option><option value="accettato">Accettato</option><option value="rifiutato">Non accettato</option></> : <><option value="da_ordinare">Da ordinare</option><option value="ordinato">Ordinato</option><option value="completato">Completato</option></>}</select></label>}
+            <div className="flex min-w-0 flex-wrap items-center gap-2"><label htmlFor="slip-due-date" className="w-full text-xs font-semibold text-muted-foreground">Scadenza / promemoria</label><Input id="slip-due-date" type="date" value={taskMeta?.dueDate ?? ""} disabled={isReadOnly} onChange={(event) => { if (activeSlipId) { void setSlipDueDate(activeSlipId, event.target.value || null); queueMetaAutosave(activeSlipId) } }} className="h-10 min-w-0 flex-1 rounded-xl"/><Button type="button" size="icon" variant={taskMeta?.dueDate === localTodayKey ? "default" : "outline"} disabled={isReadOnly} onClick={() => { if (activeSlipId) { void setSlipDueDate(activeSlipId, taskMeta?.dueDate === localTodayKey ? null : localTodayKey); flushMetaAutosave(activeSlipId) } }} className="h-10 w-10 rounded-xl" aria-label="Segna da fare oggi"><CalendarDays className="h-4 w-4"/></Button></div>
+            {(activeShelf?.id === "preventivi" || activeShelf?.id === "ordini") && <label className="grid gap-1 text-xs font-semibold text-muted-foreground">Stato<select id="slip-work-status" disabled={isReadOnly} value={slipStatuses[activeSlip.id] ?? (activeShelf.id === "preventivi" ? "bozza" : "da_ordinare")} onChange={(event) => { void setSlipStatus(activeSlip.id, event.target.value as "bozza" | "inviato" | "accettato" | "rifiutato" | "da_ordinare" | "ordinato" | "completato"); queueMetaAutosave(activeSlip.id) }} className="min-h-10 rounded-xl border border-input bg-background px-3 text-sm text-foreground">{activeShelf.id === "preventivi" ? <><option value="bozza">Bozza</option><option value="inviato">Inviato</option><option value="accettato">Accettato</option><option value="rifiutato">Non accettato</option></> : <><option value="da_ordinare">Da ordinare</option><option value="ordinato">Ordinato</option><option value="completato">Completato</option></>}</select></label>}
             {activeShelf?.id === "ordini" && <div className="grid w-full grid-cols-3 gap-2 rounded-xl border border-border bg-background/60 p-2 sm:col-span-2">
               <label className="grid min-w-0 gap-1 text-xs font-medium text-muted-foreground">Richiesta<Input aria-label="Quantità richiesta" type="number" min="0" className="h-10 w-full min-w-0 rounded-xl text-foreground" disabled={isReadOnly} value={orderProgressDraft?.id === activeSlip.id ? orderProgressDraft.requested : progress.requested ?? quantityValue} onChange={(event) => changeOrderProgressDraft("requested", event.target.value)} onBlur={() => flushOrderProgressDraft(activeSlip.id)}/></label>
               <label className="grid min-w-0 gap-1 text-xs font-medium text-muted-foreground">Ricevuti<Input aria-label="Quantità ricevuta" type="number" min="0" className="h-10 w-full min-w-0 rounded-xl text-foreground" disabled={isReadOnly} value={orderProgressDraft?.id === activeSlip.id ? orderProgressDraft.received : progress.received} onChange={(event) => changeOrderProgressDraft("received", event.target.value)} onBlur={() => flushOrderProgressDraft(activeSlip.id)}/></label>
@@ -698,7 +534,7 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
             <div className="flex flex-wrap gap-2 sm:col-span-2"><Button type="button" variant="outline" size="sm" onClick={() => setReadOnly(!isReadOnly)} className="min-h-10 gap-2 rounded-xl">{isReadOnly ? <Lock className="h-4 w-4"/> : <LockOpen className="h-4 w-4"/>}{isReadOnly ? "Sblocca modifica" : "Blocca modifica"}</Button><AlertDialog><AlertDialogTrigger asChild><Button type="button" variant="ghost" size="sm" className="min-h-10 gap-2 rounded-xl text-destructive"><Trash2 className="h-4 w-4"/>Sposta nel cestino</Button></AlertDialogTrigger><AlertDialogContent className="max-w-[calc(100%-2rem)] rounded-2xl sm:max-w-md"><AlertDialogHeader><AlertDialogTitle>Mettere il foglio nel cestino?</AlertDialogTitle><AlertDialogDescription>Puoi ripristinarlo dal Cestino insieme ai collegamenti e alle scadenze.</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel className="min-h-11 rounded-xl">Annulla</AlertDialogCancel><AlertDialogAction onClick={handleDelete} className="min-h-11 rounded-xl bg-destructive text-destructive-foreground">Sposta nel cestino</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog></div>
           </section>}
           {noteHintMessage && <div className="mt-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-100">{noteHintMessage}</div>}
-          {(suggestedDueDate || suggestedQuantity !== null) && <div className="mt-2 space-y-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-100">{suggestedDueDate && <div className="flex items-center justify-between gap-2"><span>Data prevista: {suggestedDueDate}</span><Button type="button" variant="outline" size="sm" onClick={() => { if (activeSlipId) setSlipDueDate(activeSlipId, suggestedDueDate); setSuggestedDueDate(null) }}>Usa data</Button></div>}{suggestedQuantity !== null && <div className="flex items-center justify-between gap-2"><span>Quantità suggerita: {suggestedQuantity}</span><Button type="button" variant="outline" size="sm" onClick={() => { if (activeSlipId) activeShelf?.id === "preventivi" ? setStructuredQuantity(activeSlipId, String(suggestedQuantity)) : setOrderProgress(activeSlipId, { requested: suggestedQuantity }); setSuggestedQuantity(null) }}>Usa quantità</Button></div>}</div>}
+          {(suggestedDueDate || suggestedQuantity !== null) && <div className="mt-2 space-y-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-100">{suggestedDueDate && <div className="flex items-center justify-between gap-2"><span>Data prevista: {suggestedDueDate}</span><Button type="button" variant="outline" size="sm" onClick={() => { if (activeSlipId) { void setSlipDueDate(activeSlipId, suggestedDueDate); flushMetaAutosave(activeSlipId) } setSuggestedDueDate(null) }}>Usa data</Button></div>}{suggestedQuantity !== null && <div className="flex items-center justify-between gap-2"><span>Quantità suggerita: {suggestedQuantity}</span><Button type="button" variant="outline" size="sm" onClick={() => { if (activeSlipId) activeShelf?.id === "preventivi" ? setStructuredQuantity(activeSlipId, String(suggestedQuantity)) : setOrderProgress(activeSlipId, { requested: suggestedQuantity }); setSuggestedQuantity(null) }}>Usa quantità</Button></div>}</div>}
           <textarea ref={contentRef} aria-label="Nota del foglio" value={activeSlip.content} onChange={handleContentChange} onKeyDown={handleGuideEnter} onBlur={(event) => { if (activeShelf?.id === "preventivi") void setStructuredQuantity(activeSlip.id, fieldValue(event.currentTarget.value, ["Quantità", "Q.tà"])); handleNoteBlur() }} readOnly={isReadOnly} placeholder={activeShelf?.id === "clienti" ? "Recapiti e note sul contatto…" : "Dettagli, articoli, quantità e note…"} className={cn("fernot-paper-note mt-3 min-h-[18rem] w-full resize-y rounded-xl border border-border/80 px-4 py-3 text-base leading-7 text-foreground placeholder:text-muted-foreground/65 focus:outline-none focus:ring-2 focus:ring-ring sm:min-h-[22rem]", isReadOnly && "cursor-default")}/>
         </div>
       </div>
