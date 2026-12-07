@@ -68,6 +68,7 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
     slipOrigins,
     quoteUndoRecords,
     activeSlipId,
+    activeSidebarShelfId,
     isReadOnly,
     updateSlip,
     saveSlip,
@@ -94,6 +95,7 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
     transformQuoteToOrder,
     undoQuoteToOrder,
     draftContactInfo,
+    ensureDraftContact,
     structuredQuantities,
     setStructuredQuantity,
     setDraftContactField,
@@ -125,6 +127,7 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
 
   const activeSlip = slips.find((s) => s.id === activeSlipId)
   const activeShelf = shelves.find((s) => s.id === activeSlip?.shelfId)
+  const emptyShelf = shelves.find((s) => s.id === activeSidebarShelfId)
   const quoteConversionAt = activeSlip && activeShelf?.id === "ordini"
     ? quoteUndoRecords[activeSlip.id]?.convertedAt
     : undefined
@@ -315,14 +318,17 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
   const draftContact = activeSlip ? draftContactInfo[activeSlip.id] : undefined
   const isContact = activeSlip?.shelfId === "clienti"
   const isWorkSlip = activeSlip?.shelfId === "preventivi" || activeSlip?.shelfId === "ordini"
-  const linkedWorkContact = isWorkSlip
+  const isNoteSlip = activeSlip?.shelfId === "note"
+  const canUseContactPanel = isWorkSlip || isNoteSlip || isContact
+  const canAttachContact = isWorkSlip || isNoteSlip
+  const linkedWorkContact = canAttachContact
     ? existingContacts.find((contact) => contact.id === draftContact?.contactId) ?? (existingContacts.length === 1 ? existingContacts[0] : undefined)
     : undefined
   const linkedWorkContactDraft = linkedWorkContact ? draftContactInfo[linkedWorkContact.id] : undefined
   const linkedWorkContactName = linkedWorkContact ? linkedWorkContactDraft?.name || fieldValue(linkedWorkContact.content, ["Nome", "Nome e cognome"]) || linkedWorkContact.title : ""
   const linkedWorkContactPhone = linkedWorkContact ? linkedWorkContactDraft?.phone || fieldValue(linkedWorkContact.content, ["Telefono", "Cellulare", "Recapito"]) : ""
   const contactName = linkedWorkContactName || draftContact?.name || fieldValue(activeSlip?.content ?? "", ["Nome", "Nome e cognome", "Cliente"])
-  const contactSummaryName = isWorkSlip && existingContacts.length > 1 && !linkedWorkContact ? `${existingContacts.length} contatti collegati` : contactName
+  const contactSummaryName = canAttachContact && existingContacts.length > 1 && !linkedWorkContact ? `${existingContacts.length} contatti collegati` : contactName
   const contactPhone = linkedWorkContactPhone || draftContact?.phone || fieldValue(activeSlip?.content ?? "", ["Telefono", "Cellulare", "Recapito"])
   const quantityValue = activeSlip?.shelfId === "ordini"
     ? String(progress.requested ?? fieldValue(activeSlip.content, ["Quantità", "Q.tà"]))
@@ -347,8 +353,8 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
       setSelectedLinkIds((current) => current.filter((id) => id !== slip.id))
       return
     }
-    const hasSelectedCustomer = isWorkSlip && selectedLinkIds.some((id) => candidates.some((candidate) => candidate.id === id && candidate.shelfId === "clienti"))
-    if (isWorkSlip && slip.shelfId === "clienti" && hasSelectedCustomer) {
+    const hasSelectedCustomer = canAttachContact && selectedLinkIds.some((id) => candidates.some((candidate) => candidate.id === id && candidate.shelfId === "clienti"))
+    if (canAttachContact && slip.shelfId === "clienti" && hasSelectedCustomer) {
       setLinkSelectionError("Collega un solo contatto cliente alla volta.")
       return
     }
@@ -358,8 +364,10 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
   useEffect(() => {
     const currentSlip = useStore.getState().slips.find((slip) => slip.id === activeSlipId)
     const currentDraft = activeSlipId ? useStore.getState().draftContactInfo[activeSlipId] : undefined
+    if (currentSlip?.shelfId === "note" && activeSlipId) ensureDraftContact(activeSlipId)
     setContactPanelOpen(Boolean(
       currentSlip && (currentSlip.shelfId === "preventivi" || currentSlip.shelfId === "ordini")
+      || currentSlip?.shelfId === "note"
       || currentSlip?.shelfId === "clienti" && currentSlip.title === "Nuovo Contatto"
       || currentSlip?.shelfId === "preventivi" && currentDraft && !currentDraft.contactId && !currentDraft.name && !currentDraft.phone
     ))
@@ -372,7 +380,7 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
     setContactChoiceMode(null)
     setConversionDialogOpen(false)
     setRelatedError(null)
-  }, [activeSlipId])
+  }, [activeSlipId, ensureDraftContact])
 
   useEffect(() => {
     const current = useStore.getState().slips.find((slip) => slip.id === activeSlipId)
@@ -488,10 +496,10 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
     try {
       const selected = useStore.getState().slips.filter((slip) => selectedLinkIds.includes(slip.id))
       const selectedContacts = selected.filter((slip) => slip.shelfId === "clienti")
-      if (isWorkSlip && selectedContacts.length > 1) throw new Error("multiple_customer_contacts")
+      if (canAttachContact && selectedContacts.length > 1) throw new Error("multiple_customer_contacts")
       await linkSlipsTogether([activeSlipId, ...selectedLinkIds])
       if (useStore.getState().syncError) throw new Error("link_save_failed")
-      if (isWorkSlip && selectedContacts.length === 1) {
+      if (canAttachContact && selectedContacts.length === 1) {
         const contact = selectedContacts[0]
         const contactDraft = useStore.getState().draftContactInfo[contact.id]
         prefillDraftContact(activeSlipId, {
@@ -599,7 +607,7 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
   const draftNameForEffect = activeSlip ? draftContactInfo[activeSlip.id]?.name : undefined
   const draftPhoneForEffect = activeSlip ? draftContactInfo[activeSlip.id]?.phone : undefined
   useEffect(() => {
-    if (!activeSlip || (activeSlip.shelfId !== "preventivi" && activeSlip.shelfId !== "ordini")) return
+    if (!activeSlip || (activeSlip.shelfId !== "preventivi" && activeSlip.shelfId !== "ordini" && activeSlip.shelfId !== "note")) return
     const draft = draftContactInfo[activeSlip.id]
     if (!draft || draft.contactId || !draft.name.trim() || !draft.phone.trim()) return
     const timer = window.setTimeout(() => { void saveDraftContact() }, 1000)
@@ -633,10 +641,7 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
           <div className="mx-auto mb-6 h-24 w-24 rounded-3xl bg-gradient-to-br from-primary/20 to-accent/20 flex items-center justify-center shadow-lg">
             <span className="text-5xl">📝</span>
           </div>
-          <h3 className="text-xl font-bold text-foreground mb-2">Nessun foglio selezionato</h3>
-          <p className="text-sm text-muted-foreground max-w-xs mx-auto">
-            Seleziona un foglio dalla lista oppure creane uno nuovo con il pulsante <span className="inline-flex items-center gap-1 bg-primary/10 text-primary px-2 py-0.5 rounded-full text-xs font-semibold">➕</span>
-          </p>
+          <h3 className="fernot-empty-invitation text-xl font-bold mb-2">{emptyShelf?.id === "ordini" ? "Scegli un ordine dall’elenco" : emptyShelf?.id === "preventivi" ? "Scegli un preventivo dall’elenco" : emptyShelf?.id === "clienti" ? "Scegli un contatto dall’elenco" : emptyShelf?.id === "note" ? "Scegli una nota dall’elenco" : "Scegli un foglio dall’elenco"}</h3>
         </div>
       </div>
     )
@@ -676,22 +681,22 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
               <div className="fernot-slip-history-label"><span>Trasformato</span>{authorNames.transformer && <span>da <strong>{authorNames.transformer}</strong></span>}</div>
             </div>}
           </div>
-          {(isWorkSlip || isContact) && <section className="mt-3 min-w-0 overflow-hidden rounded-xl border border-border bg-background/70">
+          {canUseContactPanel && <section className="mt-3 min-w-0 overflow-hidden rounded-xl border border-border bg-background/70">
             <button type="button" aria-expanded={contactPanelOpen} aria-controls={`contact-fields-${activeSlip.id}`} onClick={() => setContactPanelOpen((open) => !open)} className="flex min-h-11 w-full min-w-0 items-center gap-2 px-3 text-left text-sm font-semibold text-foreground">
               <UserRound className="h-4 w-4 shrink-0 text-primary"/><span className="shrink-0">Contatto</span>
               {contactSummaryName && <span className="min-w-0 truncate text-xs font-medium text-muted-foreground">· {contactSummaryName}</span>}
               {contactPanelOpen ? <ChevronUp className="ml-auto h-4 w-4 shrink-0"/> : <ChevronDown className="ml-auto h-4 w-4 shrink-0"/>}
             </button>
             {contactPanelOpen && <div id={`contact-fields-${activeSlip.id}`} className="grid gap-2 border-t border-border p-3 sm:grid-cols-2">
-              <label className="grid min-w-0 gap-1 text-xs font-semibold text-muted-foreground">Nome<input aria-label={isContact ? "Nome contatto" : "Nome cliente"} value={contactName} disabled={isReadOnly || (isWorkSlip && (Boolean(draftContact?.contactId) || existingContacts.length > 0))} onChange={(event) => { if (draftContact) { setDraftContactField(activeSlip.id, "name", event.target.value); if (isContact) { void updateSlip(activeSlip.id, { content: replaceField(activeSlip.content, ["Nome", "Nome e cognome"], "Nome", event.target.value) }, { persist: false }); queueAutosave(activeSlip.id) } } else { void updateSlip(activeSlip.id, { content: replaceField(activeSlip.content, isContact ? ["Nome", "Nome e cognome"] : ["Nome", "Nome e cognome", "Cliente"], "Nome", event.target.value) }, { persist: false }); queueAutosave(activeSlip.id) } }} onBlur={() => { if (draftContact) { if (!isContact) void saveDraftContact(); else flushAutosave(activeSlip.id) } else flushAutosave(activeSlip.id) }} placeholder={isContact ? "Nome e cognome" : "Nome cliente"} className="h-10 min-w-0 rounded-lg border border-input bg-background px-3 text-sm font-normal text-foreground disabled:opacity-80"/></label>
-              <label className="grid min-w-0 gap-1 text-xs font-semibold text-muted-foreground">Telefono<input aria-label={isContact ? "Telefono contatto" : "Telefono cliente"} type="tel" inputMode="tel" value={contactPhone} disabled={isReadOnly || (isWorkSlip && (Boolean(draftContact?.contactId) || existingContacts.length > 0))} onChange={(event) => { if (draftContact) { setDraftContactField(activeSlip.id, "phone", event.target.value); if (isContact) { void updateSlip(activeSlip.id, { content: replaceField(activeSlip.content, ["Telefono", "Cellulare", "Recapito"], "Telefono", event.target.value) }, { persist: false }); queueAutosave(activeSlip.id) } } else { void updateSlip(activeSlip.id, { content: replaceField(activeSlip.content, ["Telefono", "Cellulare", "Recapito"], "Telefono", event.target.value) }, { persist: false }); queueAutosave(activeSlip.id) } }} onBlur={() => { if (draftContact) { if (!isContact) void saveDraftContact(); else flushAutosave(activeSlip.id) } else flushAutosave(activeSlip.id) }} placeholder="Numero di telefono" className="h-10 min-w-0 rounded-lg border border-input bg-background px-3 text-sm font-normal text-foreground disabled:opacity-80"/></label>
+              <label className="grid min-w-0 gap-1 text-xs font-semibold text-muted-foreground">Nome<input aria-label={isContact || isNoteSlip ? "Nome contatto" : "Nome cliente"} value={contactName} disabled={isReadOnly || (canAttachContact && (Boolean(draftContact?.contactId) || existingContacts.length > 0))} onChange={(event) => { if (draftContact) { setDraftContactField(activeSlip.id, "name", event.target.value); if (isContact) { void updateSlip(activeSlip.id, { content: replaceField(activeSlip.content, ["Nome", "Nome e cognome"], "Nome", event.target.value) }, { persist: false }); queueAutosave(activeSlip.id) } } else { void updateSlip(activeSlip.id, { content: replaceField(activeSlip.content, isContact || isNoteSlip ? ["Nome", "Nome e cognome"] : ["Nome", "Nome e cognome", "Cliente"], "Nome", event.target.value) }, { persist: false }); queueAutosave(activeSlip.id) } }} onBlur={() => { if (draftContact) { if (!isContact) void saveDraftContact(); else flushAutosave(activeSlip.id) } else flushAutosave(activeSlip.id) }} placeholder={isContact || isNoteSlip ? "Nome e cognome" : "Nome cliente"} className="h-10 min-w-0 rounded-lg border border-input bg-background px-3 text-sm font-normal text-foreground disabled:opacity-80"/></label>
+              <label className="grid min-w-0 gap-1 text-xs font-semibold text-muted-foreground">Telefono<input aria-label={isContact || isNoteSlip ? "Telefono contatto" : "Telefono cliente"} type="tel" inputMode="tel" value={contactPhone} disabled={isReadOnly || (canAttachContact && (Boolean(draftContact?.contactId) || existingContacts.length > 0))} onChange={(event) => { if (draftContact) { setDraftContactField(activeSlip.id, "phone", event.target.value); if (isContact) { void updateSlip(activeSlip.id, { content: replaceField(activeSlip.content, ["Telefono", "Cellulare", "Recapito"], "Telefono", event.target.value) }, { persist: false }); queueAutosave(activeSlip.id) } } else { void updateSlip(activeSlip.id, { content: replaceField(activeSlip.content, ["Telefono", "Cellulare", "Recapito"], "Telefono", event.target.value) }, { persist: false }); queueAutosave(activeSlip.id) } }} onBlur={() => { if (draftContact) { if (!isContact) void saveDraftContact(); else flushAutosave(activeSlip.id) } else flushAutosave(activeSlip.id) }} placeholder="Numero di telefono" className="h-10 min-w-0 rounded-lg border border-input bg-background px-3 text-sm font-normal text-foreground disabled:opacity-80"/></label>
               {isContact && draftContact && <Button type="button" onClick={() => void saveContactSheet()} disabled={isReadOnly} className="min-h-11 sm:col-span-2">Salva contatto</Button>}
               {isContact && contactSaveMessage && <p role="status" className="text-xs text-muted-foreground sm:col-span-2">{contactSaveMessage}</p>}
-              {isWorkSlip && draftContact && <p className="text-[11px] text-muted-foreground sm:col-span-2">{draftContact.contactId ? "Contatto collegato a questa scheda." : "Il contatto viene collegato quando nome e telefono sono completi."} {contactSaveMessage}</p>}
+              {canAttachContact && draftContact && <p className="text-[11px] text-muted-foreground sm:col-span-2">{draftContact.contactId ? "Contatto collegato a questa scheda." : "Facoltativo: il contatto viene collegato quando nome e telefono sono completi."} {contactSaveMessage}</p>}
             </div>}
           </section>}
           <div className="fernot-action-row mt-2">
-          {(isWorkSlip || isContact) && <div className="contents">
+          {(canAttachContact || isContact) && <div className="contents">
             {linkedCount > 0 && <Button type="button" variant="outline" className="fernot-action-labeled" aria-label={`Collegamenti (${linkedCount})`} title={`Collegamenti (${linkedCount})`} onClick={() => setRelationshipsOpen(true)}><Link2 className="h-4 w-4 shrink-0"/><span>Collegamenti ({linkedCount})</span></Button>}
             <Button type="button" variant="ghost" className="fernot-action-labeled" aria-label="Collega" title="Collega fogli esistenti" onClick={openLinkDialog}><Link2 className="h-4 w-4 shrink-0"/><span>Collega</span></Button>
           </div>}

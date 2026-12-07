@@ -59,6 +59,10 @@ export function QuickActions({ onCreateSuccess }: { onCreateSuccess: (id: string
   const [open, setOpen] = useState(false)
   const [createError, setCreateError] = useState<string | null>(null)
   const createdFromMenuRef = useRef(false)
+  const triggerLabel = activeSidebarShelfId === "preventivi" ? "Nuovo preventivo"
+    : activeSidebarShelfId === "ordini" ? "Nuovo ordine"
+      : activeSidebarShelfId === "clienti" ? "Nuovo contatto"
+        : activeSidebarShelfId === "note" ? "Nuova nota" : "Nuovo foglio"
 
   const handleCreateSlip = async (option: (typeof quickCreateOptions)[number]) => {
     if (isCreating) return
@@ -90,16 +94,18 @@ export function QuickActions({ onCreateSuccess }: { onCreateSuccess: (id: string
   }
 
   return (
-    <div className="fixed bottom-6 right-6 z-40">
+    <div className="relative z-40 shrink-0">
       <DropdownMenu open={open} onOpenChange={(nextOpen) => { setOpen(nextOpen); if (nextOpen) setCreateError(null) }}>
         <DropdownMenuTrigger asChild>
           <Button
-            size="lg"
-            className="h-14 w-14 rounded-full shadow-lg hover:shadow-xl transition-all duration-200"
+            size="sm"
+            className="fernot-action-new-trigger"
             disabled={isCreating}
+            aria-label={triggerLabel}
+            title={triggerLabel}
           >
-            <Plus className="h-6 w-6" />
-            <span className="sr-only">Apri azioni nuovo foglio</span>
+            <Plus className="h-4 w-4" />
+            <span>{triggerLabel}</span>
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" side="top" sideOffset={12} onCloseAutoFocus={(event) => { if (createdFromMenuRef.current) { event.preventDefault(); createdFromMenuRef.current = false } }} className="w-[min(20rem,calc(100vw-2rem))] rounded-2xl p-2 shadow-xl">

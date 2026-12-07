@@ -130,6 +130,7 @@ interface StoreState {
   setOrderProgress: (id: string, progress: Partial<OrderProgress>) => Promise<void>
   retryOrderProgress: () => void
   setStructuredQuantity: (id: string, quantity: string) => Promise<void>
+  ensureDraftContact: (id: string) => void
   setDraftContactField: (id: string, field: "name" | "phone", value: string) => void
   prefillDraftContact: (id: string, details: { name?: string; phone?: string }) => void
   linkDraftContact: (id: string, contactId: string) => void
@@ -659,6 +660,13 @@ export const useStore = create<StoreState>()((set, get) => ({
   },
 
   setSlipStatus: async (id, status) => { get().queueSlipMeta(id, { status }) },
+
+  ensureDraftContact: (id) => set((state) => {
+    if (state.draftContactInfo[id]) return {}
+    const draftContactInfo = { ...state.draftContactInfo, [id]: { name: "", phone: "", nameEdited: false, phoneEdited: false, contactId: null } }
+    persistContactDrafts(draftContactInfo)
+    return { draftContactInfo }
+  }),
 
   setDraftContactField: (id, field, value) => set((state) => {
     const current = state.draftContactInfo[id]

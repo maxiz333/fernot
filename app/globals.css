@@ -187,3 +187,51 @@
 @media (min-width: 640px) {
   .fernot-action-contact { max-width: 190px; flex-basis: auto; padding-inline: 8px; font-size: 10px; }
 }
+
+/* Legacy-safe list surfaces: RGB fallbacks keep labels legible in older Chromium. */
+.fernot-slip-row { border-bottom-color: #e4e4e7; border-left-color: transparent; background-color: #ffffff; color: #18181b; }
+.fernot-slip-row:hover { background-color: #f4f4f5; }
+.fernot-slip-row[data-selected="true"] { border-left-color: #b45309; background-color: #fff8e8; }
+.fernot-slip-row[data-urgent="true"] { border-left-color: #b42318; background-color: #fff7f5; }
+.fernot-slip-row[data-selected="true"][data-urgent="true"] { background-color: #fff0ed; }
+.fernot-slip-title { color: #18181b; }
+.fernot-slip-summary { color: #52525b; }
+.fernot-list-filters { display: flex; min-width: 0; max-width: 100%; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
+.fernot-list-filter-options { display: flex; min-width: 0; max-width: 100%; flex: 1 1 200px; flex-wrap: wrap; align-items: center; gap: 4px; }
+.fernot-list-filter-button { display: inline-flex; min-height: 36px; flex: 0 0 auto; align-items: center; justify-content: center; white-space: nowrap; border: 1px solid #c9c9cf; border-radius: 8px; background: #ffffff; padding: 0 9px; color: #3f3f46; font-size: 12px; font-weight: 600; cursor: pointer; }
+.fernot-list-filter-button:hover { background: #f4f4f5; }
+.fernot-list-filter-button[aria-pressed="true"] { border-color: #6b422c; background: #6b422c; color: #ffffff; }
+.fernot-list-date-filter { display: inline-flex; min-height: 36px; flex: 0 0 auto; align-items: center; gap: 6px; color: #3f3f46; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.fernot-list-date-select { width: 140px; height: 36px; border: 1px solid #c9c9cf; border-radius: 8px; background: #ffffff; padding: 0 8px; color: #27272a; font-size: 12px; }
+.fernot-list-badge { display: inline-flex; min-height: 24px; align-items: center; gap: 4px; border: 1px solid #d4d4d8; border-radius: 999px; background: #f4f4f5; padding: 2px 8px; color: #27272a; font-size: 11px; font-weight: 650; line-height: 1.15; }
+.fernot-category--quote { border-color: #e8c7a7; background: #fff4e8; color: #5f3517; }
+.fernot-category--order { border-color: #b9cbd9; background: #edf4f8; color: #203b50; }
+.fernot-category--contact, .fernot-status--accepted { border-color: #b8d7c0; background: #edf6ef; color: #214c2d; }
+.fernot-status--pending { border-color: #dbc77b; background: #fff7d8; color: #554200; }
+.fernot-status--rejected { border-color: #e1b7b8; background: #fff0f0; color: #70272a; }
+.fernot-status--ordered { border-color: #b9cbd9; background: #edf4f8; color: #203b50; }
+.fernot-category--other { border-color: #d4d4d8; background: #f4f4f5; color: #3f3f46; }
+.fernot-action-new-trigger { display: inline-flex; min-height: 40px; flex: 0 0 auto; align-items: center; justify-content: center; gap: 5px; border: 1px solid #6b422c; border-radius: 10px; background: #6b422c; padding: 0 9px; color: #ffffff; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.fernot-action-new-trigger:hover { background: #55331f; }
+.fernot-empty-invitation { color: #3f3f46; }
+
+.dark .fernot-slip-row { border-bottom-color: #3f3f46; background-color: #18181b; color: #f4f4f5; }
+.dark .fernot-slip-row:hover { background-color: #27272a; }
+.dark .fernot-slip-row[data-selected="true"] { border-left-color: #facc15; background-color: #292619; }
+.dark .fernot-slip-row[data-urgent="true"] { border-left-color: #f87171; background-color: #291d1e; }
+.dark .fernot-slip-row[data-selected="true"][data-urgent="true"] { background-color: #322020; }
+.dark .fernot-slip-title { color: #f4f4f5; }
+.dark .fernot-slip-summary { color: #c4c4cc; }
+.dark .fernot-list-filter-button, .dark .fernot-list-date-select { border-color: #55555e; background: #202024; color: #e4e4e7; }
+.dark .fernot-list-filter-button:hover { background: #303036; }
+.dark .fernot-list-filter-button[aria-pressed="true"] { border-color: #facc15; background: #facc15; color: #171717; }
+.dark .fernot-list-date-filter { color: #e4e4e7; }
+.dark .fernot-list-badge, .dark .fernot-category--other { border-color: #55555e; background: #29292f; color: #e4e4e7; }
+.dark .fernot-category--quote { border-color: #77543a; background: #34291f; color: #ffe2c7; }
+.dark .fernot-category--order, .dark .fernot-status--ordered { border-color: #465b70; background: #202b36; color: #d8e9f7; }
+.dark .fernot-category--contact, .dark .fernot-status--accepted { border-color: #45614b; background: #202d23; color: #d8f0dc; }
+.dark .fernot-status--pending { border-color: #75663a; background: #332d1c; color: #f8e9a9; }
+.dark .fernot-status--rejected { border-color: #7a4548; background: #352023; color: #ffd8d8; }
+.dark .fernot-action-new-trigger { border-color: #facc15; background: #facc15; color: #171717; }
+.dark .fernot-action-new-trigger:hover { background: #eab308; }
+.dark .fernot-empty-invitation { color: #e4e4e7; }

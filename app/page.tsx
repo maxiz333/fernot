@@ -54,6 +54,8 @@ export default function LavagnaPage() {
     return task?.dueDate && task.dueDate <= todayKey && !task.isDone
   }).length + slips.filter((slip) => slip.isUrgent && !slipTasks[slip.id]?.dueDate).length
   const chooseShelf = (shelfId: string | null) => {
+    // Switching category returns to that category's list and clears a detail from the previous one.
+    useStore.getState().setActiveSlip(null)
     useStore.getState().setActiveSidebarShelf(shelfId)
     setPanelMode("board")
     setMobileView("list")
@@ -103,7 +105,7 @@ export default function LavagnaPage() {
       <header className="relative z-20 min-w-0 shrink-0 overflow-hidden border-b border-border bg-card shadow-sm">
         <div className="fernot-header-scroll px-2 py-2 sm:px-4 sm:py-1">
         <div className="flex w-max min-w-full flex-nowrap items-center gap-2 sm:gap-3">
-          <div className="flex shrink-0 items-center gap-2 sm:gap-3"><div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-sm sm:h-10 sm:w-10"><span className="text-lg">🔧</span></div><div className="shrink-0"><h1 className="text-base font-bold text-foreground sm:text-lg">Fernot</h1><p className="hidden text-[9px] leading-tight text-muted-foreground sm:block">Demo sintetica · le modifiche si azzerano al ricaricamento</p></div></div>
+          <div className="flex shrink-0 items-center gap-2 sm:gap-3"><div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-sm sm:h-10 sm:w-10"><span className="text-lg">🔧</span></div><div className="shrink-0"><h1 className="text-base font-bold text-foreground sm:text-lg">Fernot</h1></div></div>
           <div className="w-56 shrink-0 sm:mx-2 sm:w-auto sm:min-w-[12rem] sm:flex-1 sm:max-w-md"><SearchBar /></div>
           <div className="flex w-max shrink-0 items-center gap-0.5 sm:gap-1">
           <Button variant="ghost" size="icon" onClick={() => { setPanelMode("today"); setMobileView("list") }} className={cn("relative h-9 w-9 sm:h-10 sm:w-10", panelMode === "today" && "bg-primary/15 text-primary")} aria-label={`Oggi, ${todayCount} attività`} title="Oggi"><CalendarCheck2 className="h-4 w-4" /><span className="sr-only">Oggi</span><span className="absolute -right-0.5 -top-0.5 min-w-4 rounded-full bg-primary px-1 text-[9px] leading-4 text-primary-foreground">{todayCount}</span></Button>
@@ -134,14 +136,15 @@ export default function LavagnaPage() {
           )}
         >
           {/* Panel Header */}
-          <div className="flex h-14 shrink-0 items-center justify-between border-b border-border bg-gradient-to-r from-transparent to-secondary/30 px-4">
-            <div className="flex items-center gap-2">
+          <div className="flex min-w-0 h-14 shrink-0 items-center justify-between gap-2 border-b border-border bg-gradient-to-r from-transparent to-secondary/30 px-3 sm:px-4">
+            <div className="flex min-w-0 items-center gap-2">
               <span className="text-lg">{activeShelf?.id === "preventivi" ? "📈" : activeShelf?.id === "note" ? "📝" : activeShelf?.icon === "package" ? "📦" : activeShelf?.icon === "users" ? "👥" : "📂"}</span>
-              <h2 className="text-sm font-semibold text-foreground">
+              <h2 className="min-w-0 truncate text-sm font-semibold text-foreground">
                 {activeShelf?.name || "Tutti"}
               </h2>
               {isLoading && <span className="text-[10px] text-muted-foreground">Caricamento...</span>}
             </div>
+            <div className="flex shrink-0 items-center gap-1.5">
             {activeSlipId && !["preventivi", "ordini", "clienti", "note"].includes(activeSidebarShelfId ?? "") && (
               <Button
                 variant="ghost"
@@ -153,6 +156,8 @@ export default function LavagnaPage() {
                 <ChevronLeft className="h-4 w-4 rotate-180" />
               </Button>
             )}
+            <QuickActions onCreateSuccess={(id, shelfId) => { openSlipInShelf(id, shelfId); setFocusTitleId(id) }} />
+            </div>
           </div>
           <div className="min-h-0 flex-1">
             <SlipList onSlipSelect={() => setMobileView("editor")} />
@@ -185,8 +190,6 @@ export default function LavagnaPage() {
         </div>
       </div>}
 
-      {/* Quick Actions FAB */}
-      <QuickActions onCreateSuccess={(id, shelfId) => { openSlipInShelf(id, shelfId); setFocusTitleId(id) }} />
       <Dialog open={profileLinkOpen} onOpenChange={setProfileLinkOpen}>
         <DialogContent className="max-w-lg rounded-2xl">
           <DialogHeader><DialogTitle>Configura un altro dispositivo</DialogTitle><DialogDescription>Il link contiene solo i nomi dei quattro profili e i loro ID fissi. Non contiene PIN, firme o dati dei fogli. Chiunque riceva il link può importare questa mappa; invialo solo a chi deve usarlo.</DialogDescription></DialogHeader>
