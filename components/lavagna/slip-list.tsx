@@ -40,7 +40,7 @@ function formatCompactRelativeTime(date: Date): string {
 
 interface SlipListProps { onSlipSelect?: () => void }
 type WorkflowFilter = "in_corso" | "accettati" | "non_accettati" | "completati"
-type CreatedDateFilter = "all" | "today" | "yesterday"
+type CreatedDateFilter = "all" | "today" | "yesterday" | "day_before_yesterday"
 const localDateKey = (value: Date) => `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, "0")}-${String(value.getDate()).padStart(2, "0")}`
 
 export function SlipList({ onSlipSelect }: SlipListProps) {
@@ -54,7 +54,10 @@ export function SlipList({ onSlipSelect }: SlipListProps) {
     const now = new Date()
     const todayKey = localDateKey(now)
     const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1)
-    const targetDate = createdDateFilter === "today" ? todayKey : createdDateFilter === "yesterday" ? localDateKey(yesterday) : null
+    const dayBeforeYesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 2)
+    const targetDate = createdDateFilter === "today" ? todayKey
+      : createdDateFilter === "yesterday" ? localDateKey(yesterday)
+        : createdDateFilter === "day_before_yesterday" ? localDateKey(dayBeforeYesterday) : null
     let results = targetDate ? filteredSlips.filter((slip) => localDateKey(slip.createdAt) === targetDate) : filteredSlips
     if (!workflowCategory) return results.filter((slip) => !isWorkflowClosed(slip, slipStatuses, orderProgress))
     if (workflowCategory === "preventivi") {
@@ -92,7 +95,7 @@ export function SlipList({ onSlipSelect }: SlipListProps) {
         </div>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button type="button" size="sm" variant={createdDateFilter === "all" ? "outline" : "default"} aria-label={createdDateFilter === "all" ? "Date, tutte le date" : `Date, filtro ${createdDateFilter === "today" ? "Oggi" : "Ieri"} attivo`} aria-pressed={createdDateFilter !== "all"} className="fernot-list-date-trigger">
+            <Button type="button" size="sm" variant={createdDateFilter === "all" ? "outline" : "default"} aria-label={createdDateFilter === "all" ? "Date, tutte le date" : "Date, filtro " + (createdDateFilter === "today" ? "Oggi" : createdDateFilter === "yesterday" ? "Ieri" : "L’altro ieri") + " attivo"} aria-pressed={createdDateFilter !== "all"} className="fernot-list-date-trigger">
               <CalendarDays aria-hidden="true" className="h-4 w-4"/><span>Date</span>
               {createdDateFilter !== "all" && <span aria-hidden="true" className="h-2 w-2 rounded-full bg-current"/>}
             </Button>
@@ -102,6 +105,7 @@ export function SlipList({ onSlipSelect }: SlipListProps) {
               <DropdownMenuRadioItem value="all">Tutte le date</DropdownMenuRadioItem>
               <DropdownMenuRadioItem value="today">Oggi</DropdownMenuRadioItem>
               <DropdownMenuRadioItem value="yesterday">Ieri</DropdownMenuRadioItem>
+              <DropdownMenuRadioItem value="day_before_yesterday">L’altro ieri</DropdownMenuRadioItem>
             </DropdownMenuRadioGroup>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -120,7 +124,7 @@ export function SlipList({ onSlipSelect }: SlipListProps) {
 
   return <div className="flex h-full min-h-0 flex-col">
     {filterTabs}
-    <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
+    <div className="fernot-list-scroll min-h-0 flex-1 overflow-y-auto overflow-x-hidden" tabIndex={0} role="region" aria-label="Elenco schede">
       {visibleSlips.map((slip: Slip, index: number) => {
         const selected = activeSlipId === slip.id
         const status = getWorkflowLabel(slip.id, slip.shelfId)
