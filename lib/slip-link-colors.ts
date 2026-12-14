@@ -2,16 +2,16 @@ type LinkableSlip = { id: string; shelfId: string; createdAt: Date }
 type SlipLinks = Readonly<Record<string, readonly string[]>>
 
 export const slipLinkPalette = [
-  ["Azzurro", "#0284c7", "#7dd3fc"],
-  ["Arancione", "#c2410c", "#fdba74"],
-  ["Verde", "#15803d", "#86efac"],
-  ["Viola", "#7c3aed", "#c4b5fd"],
-  ["Rosa", "#be185d", "#f9a8d4"],
-  ["Turchese", "#0f766e", "#5eead4"],
+  ["Azzurro", "#0277b5", "#7dd3fc"],
+  ["Arancione", "#c45508", "#ff9e38"],
+  ["Verde", "#157a35", "#58db67"],
+  ["Viola", "#8833b8", "#c77cf5"],
+  ["Rosa", "#b01b72", "#ff87cf"],
+  ["Verde petrolio", "#0f7462", "#28bd9c"],
   ["Oro", "#a16207", "#fde047"],
-  ["Indaco", "#4338ca", "#a5b4fc"],
-  ["Corallo", "#be123c", "#fda4af"],
-  ["Lime", "#4d7c0f", "#bef264"],
+  ["Blu royal", "#303fb8", "#617aff"],
+  ["Rosso corallo", "#bc2b24", "#ff6559"],
+  ["Verde oliva", "#637020", "#acb839"],
 ] as const
 
 export type SlipLinkColor = { paletteIndex: number; cycle: number }
