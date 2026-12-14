@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react"
 import { useStore, isWorkflowClosed, type Slip } from "@/lib/store"
+import { SlipIcon } from "@/components/lavagna/slip-icon"
+import { useSlipLinkColors } from "@/hooks/use-slip-link-colors"
 import { cn } from "@/lib/utils"
 import { CalendarDays, Clock3 } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -47,6 +49,7 @@ export function SlipList({ onSlipSelect }: SlipListProps) {
   const { activeSlipId, setActiveSlip, getFilteredSlips, shelves, searchQuery, isLoading, slipStatuses, orderProgress, slipTasks, slipLinks, slipLinkCaptions, slips, activeSidebarShelfId } = useStore()
   const [workflowFilter, setWorkflowFilter] = useState<WorkflowFilter>("in_corso")
   const [createdDateFilter, setCreatedDateFilter] = useState<CreatedDateFilter>("all")
+  const linkColors = useSlipLinkColors()
   const filteredSlips = getFilteredSlips()
   const workflowCategory = activeSidebarShelfId === "preventivi" || activeSidebarShelfId === "ordini" ? activeSidebarShelfId : null
   useEffect(() => { setWorkflowFilter("in_corso"); setCreatedDateFilter("all") }, [workflowCategory])
@@ -73,7 +76,6 @@ export function SlipList({ onSlipSelect }: SlipListProps) {
   }, [filteredSlips, workflowCategory, workflowFilter, createdDateFilter, slipStatuses, orderProgress])
 
   const getShelfName = (shelfId: string) => shelves.find((s) => s.id === shelfId)?.name || "Sconosciuto"
-  const getShelfEmoji = (shelfId: string) => shelfId === "preventivi" ? "📈" : shelfId === "note" ? "📝" : ({ package: "📦", users: "👥", folder: "📁" } as Record<string, string>)[shelves.find((s) => s.id === shelfId)?.icon || ""] || "📁"
   const getCategoryLabel = (shelfId: string) => shelfId === "ordini" ? "Ordine articoli" : shelfId === "clienti" ? "Contatto" : shelfId === "preventivi" ? "Preventivo" : getShelfName(shelfId)
   const getWorkflowLabel = (slipId: string, shelfId: string) => {
     const status = slipStatuses[slipId]
@@ -135,7 +137,7 @@ export function SlipList({ onSlipSelect }: SlipListProps) {
         const hasCreatedOrder = slip.shelfId === "preventivi" && (slipLinks[slip.id] ?? []).some((peerId) => slipLinkCaptions[slip.id]?.[peerId] === "Ordine creato" && slips.some((peer) => peer.id === peerId && peer.shelfId === "ordini"))
         return <button key={slip.id} data-selected={selected} data-urgent={slip.isUrgent} onClick={() => { setActiveSlip(slip.id); onSlipSelect?.() }} className={cn("fernot-slip-row group relative w-full border-b px-4 py-3.5 text-left transition-colors border-l-4", index === visibleSlips.length - 1 && "border-b-0")}>
           <div className="flex min-w-0 items-start gap-3">
-            <div className={cn("flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-lg", selected ? "bg-primary/10" : "bg-muted/60")}>{getShelfEmoji(slip.shelfId)}</div>
+            <SlipIcon shelfId={slip.shelfId} shelfIcon={shelves.find((shelf) => shelf.id === slip.shelfId)?.icon} linkColor={linkColors.get(slip.id)} className={selected ? "bg-primary/10" : "bg-muted/60"} />
             <div className="min-w-0 flex-1">
               <div className="flex min-w-0 items-start gap-2">
                 <h3 className="fernot-slip-title min-w-0 flex-1 break-words font-semibold leading-snug [overflow-wrap:anywhere] [display:-webkit-box] [-webkit-box-orient:vertical] [-webkit-line-clamp:2]">{slip.title}</h3>

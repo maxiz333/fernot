@@ -241,3 +241,26 @@
 .dark .fernot-action-context-trigger { border-color: #facc15; background: #facc15; color: #171717; }
 .dark .fernot-action-context-trigger:hover { background: #eab308; }
 .dark .fernot-empty-invitation { color: #e4e4e7; }
+
+.fernot-slip-linked-icon {
+  --slip-link-ink: var(--slip-link-light);
+  box-shadow: inset 0 0 0 2px var(--slip-link-ink);
+}
+.dark .fernot-slip-linked-icon { --slip-link-ink: var(--slip-link-dark); }
+.fernot-slip-linked-cycle {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  display: grid;
+  min-width: 13px;
+  height: 13px;
+  place-items: center;
+  padding-inline: 2px;
+  border: 1px solid var(--slip-link-ink);
+  border-radius: 100px;
+  background: var(--background);
+  color: var(--foreground);
+  font-size: 8px;
+  font-weight: 700;
+  line-height: 1;
+}

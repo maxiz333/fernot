@@ -4,6 +4,8 @@ import { useMemo, useState } from "react"
 import { ChevronLeft, ChevronRight, CalendarDays, Check, RotateCcw, AlertTriangle, Trash2, Flame, CircleCheck, ListTodo } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { groupAgendaToday } from "@/lib/agenda-today"
+import { SlipIcon } from "@/components/lavagna/slip-icon"
+import { useSlipLinkColors } from "@/hooks/use-slip-link-colors"
 import { cn } from "@/lib/utils"
 import { useStore, type Slip } from "@/lib/store"
 
@@ -14,6 +16,7 @@ const labels: Record<string, string> = { preventivi: "Preventivo", clienti: "Con
 
 export function AgendaView({ mode, onOpenSlip }: { mode: Mode; onOpenSlip: (slip: Slip) => void }) {
   const { slips, shelves, slipTasks, toggleSlipDone, trash, restoreSlip } = useStore()
+  const linkColors = useSlipLinkColors()
   const today = dateKey(new Date())
   const [month, setMonth] = useState(() => { const now = new Date(); return new Date(now.getFullYear(), now.getMonth(), 1) })
   const [selectedDate, setSelectedDate] = useState(today)
@@ -34,10 +37,13 @@ export function AgendaView({ mode, onOpenSlip }: { mode: Mode; onOpenSlip: (slip
   const row = (slip: Slip, overdue = false) => {
     const done = slipTasks[slip.id]?.isDone ?? false
     return <div key={slip.id} className={cn("flex min-w-0 items-center gap-2 rounded-xl border border-border bg-card px-3 py-1.5", done && "bg-card/50")}>
-      <button className="min-h-11 min-w-0 flex-1 rounded-lg py-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" onClick={() => onOpenSlip(slip)} aria-label={`Apri ${label(slip)}: ${slip.title}`}>
+      <button className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-lg py-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" onClick={() => onOpenSlip(slip)} aria-label={`Apri ${label(slip)}: ${slip.title}${linkColors.has(slip.id) ? ", foglio collegato" : ""}`}>
+        {linkColors.has(slip.id) && <SlipIcon shelfId={slip.shelfId} shelfIcon={shelves.find((shelf) => shelf.id === slip.shelfId)?.icon} linkColor={linkColors.get(slip.id)} className="size-8 bg-muted/60 text-base" />}
+        <span className="block min-w-0 flex-1">
         <span className="block text-[11px] font-semibold text-primary">{label(slip)}{overdue && !done ? " · Scaduto" : ""}</span>
         <span className={cn("block truncate text-sm font-medium", done && "text-muted-foreground line-through")}>{slip.title}</span>
         {slip.isUrgent && !done && <span className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-urgent"><Flame aria-hidden="true" className="h-3 w-3" />{slipTasks[slip.id]?.dueDate ? `Urgente · ${dateText(slipTasks[slip.id].dueDate!)}` : "Senza scadenza"}</span>}
+        </span>
       </button>
       {slipTasks[slip.id]?.dueDate && <Button size="sm" variant={done ? "outline" : "secondary"} onClick={() => toggleSlipDone(slip.id)} className="min-h-11 min-w-11 shrink-0 gap-1 rounded-xl px-3" aria-label={done ? `Riattiva ${slip.title}` : `Segna completato ${slip.title}`}>
         {done ? <RotateCcw className="h-4 w-4" /> : <Check className="h-4 w-4" />}

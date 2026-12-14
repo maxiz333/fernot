@@ -39,7 +39,7 @@ Module._load = function (id, ...args) {
 for (const ext of [".ts", ".tsx"]) {
   Module._extensions[ext] = (file, filename) => file._compile(ts.transpileModule(fs.readFileSync(filename, "utf8"), {
     fileName: filename,
-    compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true },
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true },
   }).outputText, filename)
 }
 
@@ -176,4 +176,54 @@ test("a real conflict in a date preserves the local draft", async () => {
   assert.match(useStore.getState().syncError, /altro dispositivo/)
   assert.equal(useStore.getState().pendingSlipMeta.test.fields.dueDate, today)
   assert.equal(writes.length, 0)
+})
+
+const { getSlipLinkColors, slipLinkPalette } = require("../lib/slip-link-colors.ts")
+const { SlipIcon } = require("../components/lavagna/slip-icon.tsx")
+const dated = (id, shelfId, day) => ({ ...sheet(id, false), shelfId, createdAt: new Date(Date.UTC(2026, 11, day)) })
+const folders = [
+  dated("q", "preventivi", 1), dated("o", "ordini", 2), dated("n", "note", 3),
+  dated("q2", "preventivi", 4), dated("o2", "ordini", 5), dated("independent", "ordini", 6),
+  dated("c", "clienti", 1),
+]
+const edges = { q: ["o", "c"], o: ["n", "q"], n: ["o"], q2: ["o2", "c"], c: ["q", "q2", "independent"] }
+
+test("Linked order, quote, and note share one color; the same customer does not merge separate jobs", () => {
+  const groups = getSlipLinkColors(folders, edges)
+  assert.ok(groups.has("q"))
+  assert.equal(groups.get("q"), groups.get("o"))
+  assert.equal(groups.get("o"), groups.get("n"))
+  assert.notEqual(groups.get("q").paletteIndex, groups.get("q2").paletteIndex)
+  assert.equal(groups.get("q2"), groups.get("o2"))
+  assert.equal(groups.has("independent"), false)
+  assert.equal(groups.has("c"), false)
+})
+
+test("Reordered inputs and added sheets keep the existing colors; splitting removes isolated circles", () => {
+  const before = getSlipLinkColors(folders, edges)
+  const after = getSlipLinkColors([...folders].reverse(), Object.fromEntries(Object.entries(edges).reverse()))
+  for (const [id, color] of before) assert.deepEqual(after.get(id), color)
+  const plus = getSlipLinkColors([...folders, dated("extra", "note", 20)], { ...edges, n: ["o", "extra"] })
+  assert.deepEqual(plus.get("extra"), before.get("n"))
+  assert.deepEqual(plus.get("q2"), before.get("q2"))
+  const split = getSlipLinkColors(folders, { q: ["o"], o: ["q"], n: ["obsolete", "n"], q2: ["o2"] })
+  assert.equal(split.has("n"), false)
+  assert.deepEqual(split.get("q"), before.get("q"))
+})
+
+test("Ten separate groups get ten distinct colors; the eleventh is visually numbered", () => {
+  const many = [], connections = {}
+  for (let i = 0; i < 11; i++) {
+    many.push(dated(`job-${i}`, "ordini", i + 1), dated(`note-${i}`, "note", i + 1))
+    connections[`job-${i}`] = [`note-${i}`]
+  }
+  const groups = getSlipLinkColors(many, connections)
+  assert.equal(slipLinkPalette.length, 10)
+  assert.equal(new Set(many.slice(0, 20).map(({ id }) => groups.get(id).paletteIndex)).size, 10)
+  assert.equal(groups.get("job-10").cycle, 1)
+  assert.equal(groups.get("job-10"), groups.get("note-10"))
+  const html = require("react-dom/server").renderToStaticMarkup(require("react").createElement(SlipIcon, { shelfId: "ordini", linkColor: groups.get("job-10") }))
+  assert.match(html, /data-link-cycle="1"/)
+  assert.match(html, /📦/)
+  assert.match(html, /fernot-slip-linked-cycle">2</)
 })
