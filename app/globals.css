@@ -264,3 +264,23 @@
   font-weight: 700;
   line-height: 1;
 }
+
+/* WebKit date fields use an intrinsic width unless constrained explicitly. */
+.fernot-header-date {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  color-scheme: light;
+}
+.fernot-header-date::-webkit-date-and-time-value { text-align: left; }
+.dark .fernot-header-date { color-scheme: dark; }
+.fernot-header-date::-webkit-calendar-picker-indicator {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 2rem;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  opacity: 0;
+}
