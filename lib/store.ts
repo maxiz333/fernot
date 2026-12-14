@@ -171,6 +171,15 @@ const metaFromData = (data: Record<string, unknown>) => (data.appMeta && typeof 
 const persistedSlipFields = ["title", "content", "shelfId", "type", "isUrgent"] as const
 type PersistedSlipField = typeof persistedSlipFields[number]
 type EditableSlipFields = Partial<Pick<Slip, PersistedSlipField>>
+// Compare legacy sheets using the same defaults shown by the live subscription.
+const readEditableSlipFields = (data: Record<string, unknown>): Pick<Slip, PersistedSlipField> => ({
+  title: typeof data.title === "string" ? data.title : "Nuovo Foglio",
+  content: typeof data.content === "string" ? data.content : "",
+  shelfId: typeof data.shelfId === "string" ? data.shelfId : "preventivi",
+  type: data.type === "contatto" || data.type === "preventivo" || data.type === "vuoto" ? data.type : "vuoto",
+  isUrgent: Boolean(data.isUrgent),
+})
+
 interface PendingSlipEdit { fields: EditableSlipFields; base: EditableSlipFields; saved?: EditableSlipFields }
 const pendingEditsStorageKey = "fernot-pending-slip-edits-v1"
 const pendingOrderProgressStorageKey = "fernot-pending-order-progress-v1"
@@ -457,14 +466,7 @@ export const useStore = create<StoreState>()((set, get) => ({
           const data = item.data() as Partial<Slip> & { appMeta?: Record<string, unknown> }
           return {
             id: item.id,
-            title: typeof data.title === "string" ? data.title : "Nuovo Foglio",
-            content: typeof data.content === "string" ? data.content : "",
-            shelfId: typeof data.shelfId === "string" ? data.shelfId : "preventivi",
-            type:
-              data.type === "contatto" || data.type === "preventivo" || data.type === "vuoto"
-                ? data.type
-                : "vuoto",
-            isUrgent: Boolean(data.isUrgent),
+            ...readEditableSlipFields(data),
             createdAt: toDate(data.createdAt),
             updatedAt: toDate(data.updatedAt),
             appMeta: data.appMeta,
@@ -813,10 +815,9 @@ export const useStore = create<StoreState>()((set, get) => ({
         await runTransaction(db, async (tx) => {
           const ref = doc(db, "slips", id), snap = await tx.get(ref)
           if (!snap.exists()) throw new Error("slip_missing")
-          const remote = snap.data()
+          const remote = readEditableSlipFields(snap.data())
           for (const key of Object.keys(captured) as PersistedSlipField[]) {
-            // Older sheets can omit isUrgent; the subscription already reads it as false.
-            const remoteValue = key === "isUrgent" ? Boolean(remote[key]) : remote[key]
+            const remoteValue = remote[key]
             if (remoteValue !== currentEdit.base[key] && remoteValue !== captured[key]) throw new Error("concurrent_edit_conflict")
             if (remoteValue !== captured[key]) committed[key] = captured[key] as never
           }

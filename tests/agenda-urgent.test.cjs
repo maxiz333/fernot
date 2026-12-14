@@ -125,3 +125,55 @@ test("the actual Oggi component renders sections in the requested order", () => 
     fs.writeFileSync(process.env.FERNOT_RENDER_FIXTURE, `<!doctype html><html lang="it" class="dark"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><style>${css}</style><body>${html}</body></html>`)
   }
 })
+
+test("older sheets missing a title or text accept the first edit", async () => {
+  reset({ isUrgent: false }, { ...sheet("test", false), title: "Nuovo Foglio" })
+  await useStore.getState().updateSlip("test", { title: "Titolo di prova", content: "Nota di prova" })
+  assert.equal(useStore.getState().syncError, null)
+  assert.equal(documents.get("test").title, "Titolo di prova")
+  assert.equal(documents.get("test").content, "Nota di prova")
+})
+
+test("changes from another device still block an incompatible local edit", async () => {
+  reset({ title: "Titolo dall'altro dispositivo", content: "" })
+  await useStore.getState().updateSlip("test", { title: "Titolo locale" })
+  assert.match(useStore.getState().syncError, /altro dispositivo/)
+  assert.equal(writes.length, 0)
+})
+
+test("a legacy sheet accepts its first status and date", async () => {
+  reset({ title: "test" })
+  const store = useStore.getState()
+  await store.setSlipDueDate("test", today)
+  await store.setSlipStatus("test", "accettato")
+  await store.flushSlipMeta("test")
+  assert.equal(useStore.getState().syncError, null)
+  assert.deepEqual(writes, [{ "appMeta.dueDate": today, "appMeta.status": "accettato", updatedAt: 1 }])
+})
+
+test("a legacy order accepts its first received quantity", async () => {
+  reset({ title: "test" })
+  await useStore.getState().setOrderProgress("test", { received: 2 })
+  assert.equal(useStore.getState().syncError, null)
+  assert.deepEqual(writes, [{ "appMeta.orderProgress": { requested: null, received: 2 }, updatedAt: 1 }])
+})
+
+test("completion and reopening persist on a legacy sheet with a date", async () => {
+  reset({ appMeta: { dueDate: today } })
+  useStore.setState({ slipTasks: { test: { dueDate: today, isDone: false } } })
+  await useStore.getState().toggleSlipDone("test")
+  useStore.setState({ slipTasks: { test: { dueDate: today, isDone: true } } })
+  await useStore.getState().toggleSlipDone("test")
+  assert.equal(useStore.getState().syncError, null)
+  assert.deepEqual(writes.map((w) => w["appMeta.isDone"]), [true, false])
+})
+
+test("a real conflict in a date preserves the local draft", async () => {
+  reset({ appMeta: { dueDate: "2026-12-17" } })
+  const store = useStore.getState()
+  await store.setSlipDueDate("test", today)
+  await store.flushSlipMeta("test")
+  assert.match(useStore.getState().syncError, /altro dispositivo/)
+  assert.equal(useStore.getState().pendingSlipMeta.test.fields.dueDate, today)
+  assert.equal(writes.length, 0)
+})
