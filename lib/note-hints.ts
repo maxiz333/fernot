@@ -56,9 +56,9 @@ export function parseSlipNoteHints(content: string): SlipNoteHints {
 
   const names = labeledValues(content, ["Cliente", "Nome", "Nome e cognome"])
   const phones = labeledValues(content, ["Telefono", "Cellulare", "Recapito"])
-  const name = names.length === 1 ? names[0] : undefined
+  const name = names.length === 1 && !/^\d+$/.test(names[0]) ? names[0] : undefined
   const phone = phones.length === 1 && isValidPhoneNumber(phones[0]) ? phones[0] : undefined
-  const ambiguousContact = names.length > 1 || phones.length > 1 || (phones.length === 1 && !phone)
+  const ambiguousContact = names.length > 1 || (names.length === 1 && !name) || phones.length > 1 || (phones.length === 1 && !phone)
 
   return { dueDate, ambiguousDate, requestedQuantity, ambiguousQuantity, name, phone, ambiguousContact }
 }

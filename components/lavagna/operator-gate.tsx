@@ -14,6 +14,7 @@ export function OperatorGate({ onReady }: { onReady: () => void }) {
   const [pin, setPin] = useState("")
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
+  const [failedAttempts, setFailedAttempts] = useState(0)
   const [sharedMapConflict, setSharedMapConflict] = useState<SharedLocalOperator[] | null>(null)
   const [sharedMapMessage, setSharedMapMessage] = useState("")
 
@@ -35,7 +36,7 @@ export function OperatorGate({ onReady }: { onReady: () => void }) {
         saveSharedOperatorMap(incoming, true)
         list = readLocalOperators()
         setSharedMapMessage(hadPinVerifier
-          ? "Mappa aggiornata senza PIN; la firma attiva è stata mantenuta."
+          ? "Mappa aggiornata; i PIN locali e la firma attiva sono stati mantenuti."
           : "Questa mappa è già presente su questo browser, senza PIN.")
       }
     }
@@ -69,8 +70,13 @@ export function OperatorGate({ onReady }: { onReady: () => void }) {
   const unlock = async () => {
     setError(""); setBusy(true)
     try {
-      if (await unlockLocalOperator(selected, pin)) { setPin(""); onReady() }
-      else setError("PIN non corretto.")
+      if (await unlockLocalOperator(selected, pin)) { setFailedAttempts(0); setPin(""); onReady() }
+      else {
+        const attempts = failedAttempts + 1
+        setFailedAttempts(attempts)
+        if (!pinlessOperator) await new Promise(resolve => setTimeout(resolve, Math.min(1000 * 2 ** Math.min(attempts - 1, 4), 16000)))
+        setError("PIN non corretto.")
+      }
     } finally { setBusy(false) }
   }
 

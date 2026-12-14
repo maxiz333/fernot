@@ -45,7 +45,7 @@ export function AgendaView({ mode, onOpenSlip }: { mode: Mode; onOpenSlip: (slip
         {slip.isUrgent && !done && <span className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-urgent"><Flame aria-hidden="true" className="h-3 w-3" />{slipTasks[slip.id]?.dueDate ? `Urgente · ${dateText(slipTasks[slip.id].dueDate!)}` : "Senza scadenza"}</span>}
         </span>
       </button>
-      {slipTasks[slip.id]?.dueDate && <Button size="sm" variant={done ? "outline" : "secondary"} onClick={() => toggleSlipDone(slip.id)} className="min-h-11 min-w-11 shrink-0 gap-1 rounded-xl px-3" aria-label={done ? `Riattiva ${slip.title}` : `Segna completato ${slip.title}`}>
+      {(slipTasks[slip.id]?.dueDate || done) && <Button size="sm" variant={done ? "outline" : "secondary"} onClick={() => toggleSlipDone(slip.id)} className="min-h-11 min-w-11 shrink-0 gap-1 rounded-xl px-3" aria-label={done ? `Riattiva ${slip.title}` : `Segna completato ${slip.title}`}>
         {done ? <RotateCcw className="h-4 w-4" /> : <Check className="h-4 w-4" />}
         <span className="hidden sm:inline">{done ? "Riattiva" : "Fatto"}</span>
       </Button>}

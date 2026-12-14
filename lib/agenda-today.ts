@@ -3,7 +3,7 @@ type AgendaTask = { dueDate: string | null; isDone: boolean }
 
 export function agendaSection(slip: AgendaSlip, task: AgendaTask | undefined, today: string) {
   const date = task?.dueDate
-  if (task?.isDone) return date && date <= today ? "done" : null
+  if (task?.isDone) return !date || date <= today ? "done" : null
   if (date && date < today) return "overdue"
   if (date === today) return "dueToday"
   return slip.isUrgent ? "urgent" : null

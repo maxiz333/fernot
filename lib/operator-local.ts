@@ -42,7 +42,11 @@ export function saveSharedOperatorMap(operators: SharedLocalOperator[], preserve
   if (operators.length !== 4 || operators.some((item, index) => item.id !== `operatore-${index + 1}` || !item.name.trim() || item.name.length > 80)) {
     throw new Error("Il link non contiene una mappa profili valida.")
   }
-  const config: LocalOperatorConfig = { operators: operators.map(({ id, name }) => ({ id, name: name.trim(), salt: "", pinHash: "" })) }
+  const existing = new Map(readLocalOperators().map((operator) => [operator.id, operator]))
+  const config: LocalOperatorConfig = { operators: operators.map(({ id, name }) => {
+    const previous = existing.get(id)
+    return { id, name: name.trim(), salt: previous?.salt ?? "", pinHash: previous?.pinHash ?? "" }
+  }) }
   window.localStorage.setItem(CONFIG_KEY, JSON.stringify(config))
   if (!preserveCurrentSession) window.sessionStorage.removeItem(SESSION_KEY)
 }

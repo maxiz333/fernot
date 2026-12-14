@@ -227,3 +227,48 @@ test("Ten separate groups get ten distinct colors; the eleventh is visually numb
   assert.match(html, /📦/)
   assert.match(html, /fernot-slip-linked-cycle">2</)
 })
+
+
+test("Undated completed tasks remain visible and can be reopened from Oggi", () => {
+  const slip = sheet("Senza data", true)
+  assert.equal(agendaSection(slip, { dueDate: null, isDone: true }, today), "done")
+  useStore.setState({ slips: [slip], slipTasks: { [slip.id]: { dueDate: null, isDone: true } } })
+  const { AgendaView } = require("../components/lavagna/agenda-view.tsx")
+  const html = require("react-dom/server").renderToStaticMarkup(require("react").createElement(AgendaView, { mode: "today", onOpenSlip: () => {} }))
+  assert.match(html, /Riattiva Senza data/)
+})
+
+test("Profile map updates preserve existing PIN verifiers and session policy", async () => {
+  const values = new Map(), session = new Map()
+  const storage = m => ({ getItem: k => m.get(k) ?? null, setItem: (k,v) => m.set(k,v), removeItem: k => m.delete(k) })
+  globalThis.window = { localStorage: storage(values), sessionStorage: storage(session) }
+  const ops = require("../lib/operator-local.ts")
+  const crypto = require("node:crypto")
+  globalThis.crypto = crypto.webcrypto
+  const salt = "0123456789abcdef0123456789abcdef"
+  const verifier = crypto.pbkdf2Sync("2468", Buffer.from(salt, "hex"), 180000, 32, "sha256").toString("hex")
+  const current = Array.from({length:4}, (_,i) => ({ id: `operatore-${i+1}`, name: `Nome ${i+1}`, salt: i === 0 ? salt : "", pinHash: i === 0 ? verifier : "" }))
+  values.set("fernot-local-operators-v1", JSON.stringify({operators:current}))
+  session.set("fernot-local-operator-id", "operatore-1")
+  ops.saveSharedOperatorMap(current.map(({id,name}) => ({id,name: name + " nuovo"})), true)
+  const saved = ops.readLocalOperators()
+  assert.equal(saved[0].salt, current[0].salt)
+  assert.equal(saved[0].pinHash, current[0].pinHash)
+  assert.equal(saved[1].salt, "")
+  assert.equal(ops.getLocalOperatorId(), "operatore-1")
+  ops.saveSharedOperatorMap(saved.map(({id,name}) => ({id,name})))
+  assert.equal(ops.getLocalOperatorId(), null)
+  assert.equal(await ops.unlockLocalOperator("operatore-1", "1111"), false)
+  assert.equal(await ops.unlockLocalOperator("operatore-1", "2468"), true)
+  assert.equal(ops.readLocalOperators()[0].pinHash, current[0].pinHash)
+  delete globalThis.window
+})
+
+test("Italian landline prefix and numeric name are handled safely", () => {
+  const { normalizePhoneNumber } = require("../lib/contact-utils.ts")
+  const { parseSlipNoteHints } = require("../lib/note-hints.ts")
+  assert.equal(normalizePhoneNumber("+39 02 123456"), "02123456")
+  const result = parseSlipNoteHints("Nome: 12345")
+  assert.equal(result.name, undefined)
+  assert.equal(result.ambiguousContact, true)
+})

@@ -3,6 +3,7 @@ import type { Slip } from "@/lib/store"
 export function normalizePhoneNumber(value: string): string {
   let digits = value.replace(/\D/g, "")
   if (digits.startsWith("0039")) digits = digits.slice(4)
+  else if (/^\s*\+39/.test(value)) digits = digits.slice(2)
   else if (digits.startsWith("39") && digits.length > 10) digits = digits.slice(2)
   return digits
 }
