@@ -1,5 +1,6 @@
 "use client"
 
+import { agendaSection } from "@/lib/agenda-today"
 import { useCallback, useEffect, useState } from "react"
 import { SlipList } from "@/components/lavagna/slip-list"
 import { SlipEditor } from "@/components/lavagna/slip-editor"
@@ -50,9 +51,9 @@ export default function LavagnaPage() {
   const today = new Date()
   const todayKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`
   const todayCount = slips.filter((slip) => {
-    const task = slipTasks[slip.id]
-    return task?.dueDate && task.dueDate <= todayKey && !task.isDone
-  }).length + slips.filter((slip) => slip.isUrgent && !slipTasks[slip.id]?.dueDate).length
+    const section = agendaSection(slip, slipTasks[slip.id], todayKey)
+    return section !== null && section !== "done"
+  }).length
   const chooseShelf = (shelfId: string | null) => {
     // Switching category returns to that category's list and clears a detail from the previous one.
     useStore.getState().setActiveSlip(null)

@@ -815,8 +815,10 @@ export const useStore = create<StoreState>()((set, get) => ({
           if (!snap.exists()) throw new Error("slip_missing")
           const remote = snap.data()
           for (const key of Object.keys(captured) as PersistedSlipField[]) {
-            if (remote[key] !== currentEdit.base[key] && remote[key] !== captured[key]) throw new Error("concurrent_edit_conflict")
-            if (remote[key] !== captured[key]) committed[key] = captured[key] as never
+            // Older sheets can omit isUrgent; the subscription already reads it as false.
+            const remoteValue = key === "isUrgent" ? Boolean(remote[key]) : remote[key]
+            if (remoteValue !== currentEdit.base[key] && remoteValue !== captured[key]) throw new Error("concurrent_edit_conflict")
+            if (remoteValue !== captured[key]) committed[key] = captured[key] as never
           }
           if (Object.keys(committed).length) tx.update(ref, { ...committed, updatedAt: serverTimestamp() })
         })
