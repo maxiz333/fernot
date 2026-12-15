@@ -847,7 +847,7 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
             <div className="fernot-quote-band" />
             <div className="fernot-quote-heading"><strong>PREVENTIVO</strong><span>Data: {printFields.quote.date}</span></div>
             <p className="fernot-quote-subtitle">{printFields.title}</p>
-            <div className="fernot-quote-contact"><div><span><b>Nome:</b> {contactName}</span><span><b>Telefono:</b> {contactPhone}</span></div><p><b>Email:</b> {printFields.email}</p></div>
+            <div className="fernot-quote-contact"><div><span><b>Nome:</b> {contactName}</span><span><b>Telefono:</b> {contactPhone}</span></div>{printFields.email && <p><b>Email:</b> {printFields.email}</p>}</div>
             {printFields.quote.lines.length > 0 && <table className="fernot-quote-table"><thead><tr>{quoteHeaders.map((name) => <th key={name}>{name}</th>)}</tr></thead><tbody>{printFields.quote.lines.map((line) => <tr key={line.id}>{quoteLinePrintCells(line).map((cell, index) => <td key={index}>{cell}</td>)}</tr>)}</tbody></table>}
             <div className="fernot-print-note"><b>Note:</b>{printFields.note.trim() ? "\n" + printFields.note : ""}</div>
             <footer className="fernot-quote-footer"><span>Firma / Timbro: __________________</span><span>Grazie per averci scelto.</span></footer>

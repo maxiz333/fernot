@@ -75,7 +75,7 @@ function quotePage(fields: SlipPrintFields, logo: string): Content[] {
       widths: ["*"],
       body: [[{ stack: [
         { columns: [{ text: [{ text: "Nome: ", bold: true }, contactName || ""] }, { text: [{ text: "Telefono: ", bold: true }, phone || ""] }], columnGap: 8, margin: [0, 0, 0, 5] },
-        { text: [{ text: "Email: ", bold: true }, email || ""] },
+        ...(email?.trim() ? [{ text: [{ text: "Email: ", bold: true }, email.trim()] }] : []),
       ] }]],
     }, margin: [0, 0, 0, 20] },
     ...(quote?.lines.length ? [printTable(quote.lines)] : []),
