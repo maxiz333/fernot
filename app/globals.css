@@ -349,3 +349,9 @@
   .fernot-print-sheet h1 span { color: #52525b; font-size: 10pt; }
   .fernot-print-note { white-space: pre-wrap; orphans: 3; widows: 3; }
 }
+
+/* Keep native option popups in the app's selected theme, not the OS theme. */
+select { color-scheme: light; }
+.dark select { color-scheme: dark; }
+select option,
+select optgroup { background-color: var(--popover); color: var(--popover-foreground); }
