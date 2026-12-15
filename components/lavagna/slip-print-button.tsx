@@ -5,6 +5,7 @@ import { MessageCircle, Phone } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { makeSlipPdf, type SlipPrintFields } from "@/lib/slip-print-pdf"
+import { quoteLinePrintCells } from "@/lib/slip-quote"
 import { whatsappDraftUrl } from "@/lib/slip-whatsapp"
 
 type PdfState = { file: File; url: string; share: boolean }
@@ -70,6 +71,11 @@ export function SlipPrintButton(fields: SlipPrintFields) {
   const isAppleMobile = () => /iPhone|iPad|iPod/i.test(navigator.userAgent) ||
     (/Macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1)
 
+  const messageNote = [
+    ...(fields.lines ?? []).map((line) => quoteLinePrintCells(line).filter(Boolean).join(" · ")),
+    fields.note,
+  ].filter(Boolean).join("\n")
+
   const start = () => {
     if (!isAppleMobile()) { window.print(); return }
     setPdf(null)
@@ -104,7 +110,7 @@ export function SlipPrintButton(fields: SlipPrintFields) {
       </Button>
       {messageOpen && <div className="absolute right-0 top-full z-30 mt-1 rounded-xl border border-border bg-popover p-1 shadow-lg">
         <a ref={messageLink} className="flex min-h-11 items-center gap-2 whitespace-nowrap rounded-lg px-2.5 text-sm font-semibold text-popover-foreground hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
-          aria-label="Messaggio WhatsApp" href={whatsappDraftUrl(fields.title, fields.note, fields.phone)} target={isAppleMobile() ? undefined : "_blank"} rel="noopener noreferrer">
+          aria-label="Messaggio WhatsApp" href={whatsappDraftUrl(fields.title, messageNote, fields.phone)} target={isAppleMobile() ? undefined : "_blank"} rel="noopener noreferrer">
           <span aria-hidden="true" className="relative inline-grid size-6 shrink-0 place-items-center rounded-full bg-[#12854b] text-white">
             <MessageCircle className="size-4.5"/><Phone className="absolute size-2"/>
           </span>

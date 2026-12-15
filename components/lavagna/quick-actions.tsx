@@ -15,7 +15,7 @@ import {
 
 const quickCreateOptions = [
   { id: "contatto", label: "Contatto", icon: UserRound, shelfId: "clienti", type: "contatto" as const, title: "Nuovo Contatto", content: "" },
-  { id: "preventivo", label: "Preventivo", icon: FileText, shelfId: "preventivi", type: "preventivo" as const, title: "Nuovo Preventivo", content: "Articoli:\nQuantità:\nDa ordinare:\nNote:" },
+  { id: "preventivo", label: "Preventivo", icon: FileText, shelfId: "preventivi", type: "preventivo" as const, title: "Nuovo Preventivo", content: "" },
   { id: "ordine", label: "Ordine articoli", icon: ShoppingBasket, shelfId: "ordini", type: "vuoto" as const, title: "Nuovo Ordine Articoli", content: "Ordine:\nCodice/misura:\nQuantità:\nFornitore:\nNote:" },
   { id: "vuoto", label: "Foglio Vuoto", icon: Plus, shelfId: "note", type: "vuoto" as const, title: "Nuovo Foglio", content: "" },
 ]

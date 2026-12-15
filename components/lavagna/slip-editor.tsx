@@ -3,7 +3,9 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { SlipPrintButton } from "@/components/lavagna/slip-print-button"
-import { slipPrintHeading, slipPrintLogo } from "@/lib/slip-print-pdf"
+import { slipPrintHeading, slipPrintLogo, type SlipPrintFields } from "@/lib/slip-print-pdf"
+import { QuoteLines } from "@/components/lavagna/quote-lines"
+import { companyPrintLines, filledQuoteLines, printQuoteDate, quoteHeaders, quoteLinePrintCells, readQuoteLines } from "@/lib/slip-quote"
 import type { CSSProperties } from "react"
 import { slipLinkPalette } from "@/lib/slip-link-colors"
 import { useStore, type Slip } from "@/lib/store"
@@ -120,6 +122,8 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
   const [linkSearch, setLinkSearch] = useState("")
   const [organizeOpen, setOrganizeOpen] = useState(false)
   const [contactPanelOpen, setContactPanelOpen] = useState(false)
+  const [emailOpen, setEmailOpen] = useState(false)
+  const emailTimer = useRef<{ id: string; timer: number } | null>(null)
   const [selectedLinkIds, setSelectedLinkIds] = useState<string[]>([])
   const [linkSelectionError, setLinkSelectionError] = useState<string | null>(null)
   const [relatedBusy, setRelatedBusy] = useState(false)
@@ -356,6 +360,28 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
   const contactName = linkedWorkContactName || draftContact?.name || fieldValue(activeSlip?.content ?? "", ["Nome", "Nome e cognome", "Cliente"])
   const contactSummaryName = canAttachContact && existingContacts.length > 1 && !linkedWorkContact ? `${existingContacts.length} contatti collegati` : contactName
   const contactPhone = linkedWorkContactPhone || draftContact?.phone || fieldValue(activeSlip?.content ?? "", ["Telefono", "Cellulare", "Recapito"])
+  const quoteLines = useMemo(() => readQuoteLines(activeSlip?.quoteLinesJson), [activeSlip?.quoteLinesJson])
+  const isQuote = activeSlip?.shelfId === "preventivi"
+  const emailFrom = (slip: Slip | undefined) => slip?.contactEmail ?? fieldValue(slip?.content ?? "", ["Email", "E-mail"])
+  const emailOwner = linkedWorkContact ?? activeSlip
+  const contactEmail = linkedWorkContact?.contactEmail != null ? linkedWorkContact.contactEmail : emailFrom(linkedWorkContact) || emailFrom(activeSlip)
+  const changeEmail = (value: string) => {
+    if (!emailOwner || isReadOnly) return
+    const id = emailOwner.id
+    if (emailTimer.current) {
+      window.clearTimeout(emailTimer.current.timer)
+      if (emailTimer.current.id !== id) void saveSlip(emailTimer.current.id)
+    }
+    void updateSlip(id, { contactEmail: value }, { persist: false })
+    emailTimer.current = { id, timer: window.setTimeout(() => { emailTimer.current = null; void saveSlip(id) }, 1000) }
+  }
+  const flushEmail = () => {
+    if (!emailTimer.current) return
+    const { id, timer } = emailTimer.current
+    window.clearTimeout(timer)
+    emailTimer.current = null
+    void saveSlip(id)
+  }
   const quantityValue = activeSlip?.shelfId === "ordini"
     ? String(progress.requested ?? fieldValue(activeSlip.content, ["Quantità", "Q.tà"]))
     : structuredQuantities[activeSlip?.id ?? ""] || fieldValue(activeSlip?.content ?? "", ["Quantità", "Q.tà"])
@@ -395,9 +421,11 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
     setContactPanelOpen(Boolean(
       currentSlip && (currentSlip.shelfId === "preventivi" || currentSlip.shelfId === "ordini")
       || currentSlip?.shelfId === "note"
-      || currentSlip?.shelfId === "clienti" && currentSlip.title === "Nuovo Contatto"
+      || currentSlip?.shelfId === "clienti" && (currentSlip.title === "Nuovo Contatto" || Boolean(emailFrom(currentSlip)))
       || currentSlip?.shelfId === "preventivi" && currentDraft && !currentDraft.contactId && !currentDraft.name && !currentDraft.phone
     ))
+    setEmailOpen(Boolean(emailFrom(currentSlip)))
+    flushEmail()
     setOrganizeOpen(false)
     setLinkDialogOpen(false)
     setSelectedLinkIds([])
@@ -492,7 +520,7 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
       const quantity = fromQuote ? fieldValue(activeSlip.content, ["Quantità", "Q.tà"]) : ""
       const name = fromQuote ? fieldValue(activeSlip.content, ["Nome e cognome", "Nome"]) : ""
       const phone = fromQuote ? fieldValue(activeSlip.content, ["Telefono", "Cellulare", "Recapito"]) : ""
-      const email = fromQuote ? fieldValue(activeSlip.content, ["Email", "E-mail"]) : ""
+      const email = fromQuote ? contactEmail : ""
       const isOrder = kind === "ordine"
       const content = isOrder
         ? `Articolo: ${item}\nQuantità: ${quantity}\nFornitore:\nNote:`
@@ -626,9 +654,12 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
       }
       if (matches.length === 1) contactId = matches[0].id
       else {
-        contactId = await addSlip({ shelfId: "clienti", type: "contatto", title: name, content: "" }, { activate: false })
+        contactId = await addSlip({ shelfId: "clienti", type: "contatto", title: name, content: `Nome: ${name}\nTelefono: ${currentDraft.phone.trim()}` }, { activate: false })
         setDraftContactField(contactId, "name", name)
         setDraftContactField(contactId, "phone", currentDraft.phone.trim())
+        const source = useStore.getState().slips.find((slip) => slip.id === activeSlip.id)
+        const email = emailFrom(source).trim()
+        if (email) await updateSlip(contactId, { contactEmail: email })
         if (!useStore.getState().slips.some((slip) => slip.id === contactId)) throw new Error("contact_creation_failed")
       }
       await linkSlipsTogether([activeSlip.id, contactId])
@@ -667,7 +698,7 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
     }
     if (name && activeSlip.title === "Nuovo Contatto") await updateSlip(activeSlip.id, { title: name }, { persist: false })
     await saveSlip(activeSlip.id)
-    setContactSaveMessage("Contatto salvato")
+    setContactSaveMessage(useStore.getState().syncError ? "Contatto non ancora sincronizzato." : "Contatto salvato")
   }
 
   if (!activeSlip) {
@@ -683,6 +714,13 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
     )
   }
 
+  const printFields: SlipPrintFields = {
+    heading: slipPrintHeading(activeSlip.shelfId),
+    title: activeSlip.title.trim() || titleDefault || "Foglio",
+    note: activeSlip.content,
+    contactName, phone: contactPhone, email: contactEmail.trim(), lines: filledQuoteLines(quoteLines),
+    ...(isQuote ? { quote: { date: printQuoteDate(activeSlip.createdAt), lines: filledQuoteLines(quoteLines) } } : {}),
+  }
   return (
     <div
       className="flex h-full flex-col bg-card"
@@ -704,7 +742,7 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
           <div className="grid min-w-0 gap-2">
             <div className="flex min-w-0 items-center gap-2">
               <input ref={titleRef} aria-label="Titolo del foglio" type="text" value={focusTitleId === activeSlip.id && titleDefault === activeSlip.title ? "" : activeSlip.title} onChange={handleTitleChange} onBlur={() => { handleTitleBlur(); handleNoteBlur() }} readOnly={isReadOnly} placeholder={activeSlip.shelfId === "preventivi" && activeSlip.type === "preventivo" ? "Nuovo preventivo…" : activeSlip.shelfId === "ordini" ? "Nuovo ordine…" : activeSlip.shelfId === "clienti" ? "Nuovo contatto…" : activeSlip.shelfId === "note" ? "Nuova nota…" : "Nome del foglio"} className={cn("min-w-0 flex-1 border-0 bg-transparent px-0 py-2 text-2xl font-bold leading-tight text-foreground placeholder:text-muted-foreground/55 focus:outline-none focus:ring-0 sm:text-3xl", isReadOnly && "cursor-default")} />
-              <SlipPrintButton key={activeSlip.id} title={activeSlip.title.trim() || titleDefault || "Foglio"} contactName={contactName} phone={contactPhone} heading={slipPrintHeading(activeSlip.shelfId)} note={activeSlip.content} />
+              <SlipPrintButton key={activeSlip.id} {...printFields} />
             </div>
             <div className="flex min-w-0 flex-wrap items-center gap-2">
               {linkColors.has(activeSlip.id) && <SlipIcon shelfId={activeSlip.shelfId} shelfIcon={activeShelf?.icon} linkColor={linkColors.get(activeSlip.id)} className="size-8 bg-muted/60 text-base" />}
@@ -745,14 +783,18 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
             </div>}
           </div>
           {canUseContactPanel && <section className="mt-3 min-w-0 overflow-hidden rounded-xl border border-border bg-background/70">
+            <div className="flex min-w-0 items-center">
             <button type="button" aria-expanded={contactPanelOpen} aria-controls={`contact-fields-${activeSlip.id}`} onClick={() => setContactPanelOpen((open) => !open)} className="flex min-h-11 w-full min-w-0 items-center gap-2 px-3 text-left text-sm font-semibold text-foreground">
               <UserRound className="h-4 w-4 shrink-0 text-primary"/><span className="shrink-0">Contatto</span>
               {contactSummaryName && <span className="min-w-0 truncate text-xs font-medium text-muted-foreground">· {contactSummaryName}</span>}
               {contactPanelOpen ? <ChevronUp className="ml-auto h-4 w-4 shrink-0"/> : <ChevronDown className="ml-auto h-4 w-4 shrink-0"/>}
             </button>
+            <button type="button" aria-expanded={contactPanelOpen && emailOpen} aria-controls={contactPanelOpen && emailOpen ? `contact-email-${activeSlip.id}` : undefined} onClick={() => { setEmailOpen(!contactPanelOpen || !emailOpen); setContactPanelOpen(true) }} className="mr-2 min-h-10 shrink-0 rounded-lg px-2 text-xs font-semibold text-primary hover:bg-secondary">Email</button>
+            </div>
             {contactPanelOpen && <div id={`contact-fields-${activeSlip.id}`} className="grid gap-2 border-t border-border p-3 sm:grid-cols-2">
               <label className="grid min-w-0 gap-1 text-xs font-semibold text-muted-foreground">Nome<input aria-label={isContact || isNoteSlip ? "Nome contatto" : "Nome cliente"} value={contactName} disabled={isReadOnly || (canAttachContact && (Boolean(draftContact?.contactId) || existingContacts.length > 0))} onChange={(event) => { if (draftContact) { setDraftContactField(activeSlip.id, "name", event.target.value); if (isContact) { void updateSlip(activeSlip.id, { content: replaceField(activeSlip.content, ["Nome", "Nome e cognome"], "Nome", event.target.value) }, { persist: false }); queueAutosave(activeSlip.id) } } else { void updateSlip(activeSlip.id, { content: replaceField(activeSlip.content, isContact || isNoteSlip ? ["Nome", "Nome e cognome"] : ["Nome", "Nome e cognome", "Cliente"], "Nome", event.target.value) }, { persist: false }); queueAutosave(activeSlip.id) } }} onBlur={() => { if (draftContact) { if (!isContact) void saveDraftContact(); else flushAutosave(activeSlip.id) } else flushAutosave(activeSlip.id) }} placeholder={isContact || isNoteSlip ? "Nome e cognome" : "Nome cliente"} className="h-10 min-w-0 rounded-lg border border-input bg-background px-3 text-sm font-normal text-foreground disabled:opacity-80"/></label>
               <label className="grid min-w-0 gap-1 text-xs font-semibold text-muted-foreground">Telefono<input aria-label={isContact || isNoteSlip ? "Telefono contatto" : "Telefono cliente"} type="tel" inputMode="tel" value={contactPhone} disabled={isReadOnly || (canAttachContact && (Boolean(draftContact?.contactId) || existingContacts.length > 0))} onChange={(event) => { if (draftContact) { setDraftContactField(activeSlip.id, "phone", event.target.value); if (isContact) { void updateSlip(activeSlip.id, { content: replaceField(activeSlip.content, ["Telefono", "Cellulare", "Recapito"], "Telefono", event.target.value) }, { persist: false }); queueAutosave(activeSlip.id) } } else { void updateSlip(activeSlip.id, { content: replaceField(activeSlip.content, ["Telefono", "Cellulare", "Recapito"], "Telefono", event.target.value) }, { persist: false }); queueAutosave(activeSlip.id) } }} onBlur={() => { if (draftContact) { if (!isContact) void saveDraftContact(); else flushAutosave(activeSlip.id) } else flushAutosave(activeSlip.id) }} placeholder="Numero di telefono" className="h-10 min-w-0 rounded-lg border border-input bg-background px-3 text-sm font-normal text-foreground disabled:opacity-80"/></label>
+              {emailOpen && <label id={`contact-email-${activeSlip.id}`} className="grid min-w-0 gap-1 text-xs font-semibold text-muted-foreground sm:col-span-2">Email{linkedWorkContact ? " del contatto collegato" : ""}<input aria-label="Indirizzo email" type="email" inputMode="email" autoComplete="email" maxLength={254} value={contactEmail} disabled={isReadOnly || (canAttachContact && existingContacts.length > 1 && !linkedWorkContact)} onChange={(event) => changeEmail(event.target.value)} onBlur={flushEmail} placeholder="nome@esempio.it" className="h-10 min-w-0 rounded-lg border border-input bg-background px-3 text-sm font-normal text-foreground disabled:opacity-80"/></label>}
               {isContact && draftContact && <Button type="button" onClick={() => void saveContactSheet()} disabled={isReadOnly} className="min-h-11 sm:col-span-2">Salva contatto</Button>}
               {isContact && contactSaveMessage && <p role="status" className="text-xs text-muted-foreground sm:col-span-2">{contactSaveMessage}</p>}
               {canAttachContact && draftContact && <p className="text-[11px] text-muted-foreground sm:col-span-2">{draftContact.contactId ? "Contatto collegato a questa scheda." : "Facoltativo: il contatto viene collegato quando nome e telefono sono completi."} {contactSaveMessage}</p>}
@@ -779,9 +821,11 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
             {activeSlip.isUrgent && !taskMeta?.dueDate && <span className="text-xs font-semibold text-urgent">Urgente · senza data</span>}
             <div className="flex flex-wrap gap-2 sm:col-span-2"><Button type="button" variant="outline" size="sm" onClick={() => setReadOnly(!isReadOnly)} className="min-h-10 gap-2 rounded-xl">{isReadOnly ? <Lock className="h-4 w-4"/> : <LockOpen className="h-4 w-4"/>}{isReadOnly ? "Sblocca modifica" : "Blocca modifica"}</Button><AlertDialog><AlertDialogTrigger asChild><Button type="button" variant="ghost" size="sm" className="min-h-10 gap-2 rounded-xl text-destructive"><Trash2 className="h-4 w-4"/>Sposta nel cestino</Button></AlertDialogTrigger><AlertDialogContent className="max-w-[calc(100%-2rem)] rounded-2xl sm:max-w-md"><AlertDialogHeader><AlertDialogTitle>Mettere il foglio nel cestino?</AlertDialogTitle><AlertDialogDescription>Puoi ripristinarlo dal Cestino insieme ai collegamenti e alle scadenze.</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel className="min-h-11 rounded-xl">Annulla</AlertDialogCancel><AlertDialogAction onClick={handleDelete} className="min-h-11 rounded-xl bg-destructive text-destructive-foreground">Sposta nel cestino</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog></div>
           </section>}
+          {(isQuote || activeSlip.shelfId === "ordini" && quoteLines.length > 0) && <QuoteLines lines={quoteLines} readOnly={isReadOnly} onChange={(lines) => { void updateSlip(activeSlip.id, { quoteLinesJson: JSON.stringify(lines) }, { persist: false }); queueAutosave(activeSlip.id) }} onBlur={() => flushAutosave(activeSlip.id)} />}
           {noteHintMessage && <div className="mt-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-100">{noteHintMessage}</div>}
           {(suggestedDueDate || suggestedQuantity !== null) && <div className="mt-2 space-y-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-100">{suggestedDueDate && <div className="flex items-center justify-between gap-2"><span>Data prevista: {suggestedDueDate}</span><Button type="button" variant="outline" size="sm" onClick={() => { if (activeSlipId) { void setSlipDueDate(activeSlipId, suggestedDueDate); flushMetaAutosave(activeSlipId) } setSuggestedDueDate(null) }}>Usa data</Button></div>}{suggestedQuantity !== null && <div className="flex items-center justify-between gap-2"><span>Quantità suggerita: {suggestedQuantity}</span><Button type="button" variant="outline" size="sm" onClick={() => { if (activeSlipId) activeShelf?.id === "preventivi" ? setStructuredQuantity(activeSlipId, String(suggestedQuantity)) : setOrderProgress(activeSlipId, { requested: suggestedQuantity }); setSuggestedQuantity(null) }}>Usa quantità</Button></div>}</div>}
-          <textarea ref={contentRef} aria-label="Nota del foglio" value={activeSlip.content} onChange={handleContentChange} onKeyDown={handleGuideEnter} onBlur={(event) => { if (activeShelf?.id === "preventivi") void setStructuredQuantity(activeSlip.id, fieldValue(event.currentTarget.value, ["Quantità", "Q.tà"])); handleNoteBlur() }} readOnly={isReadOnly} placeholder={activeShelf?.id === "clienti" ? "Recapiti e note sul contatto…" : "Dettagli, articoli, quantità e note…"} className={cn("fernot-paper-note mt-3 min-h-[18rem] w-full resize-y rounded-xl border border-border/80 px-4 py-3 text-[17px] leading-7 text-foreground placeholder:text-muted-foreground/65 focus:outline-none focus:ring-2 focus:ring-ring sm:min-h-[22rem]", isReadOnly && "cursor-default")}/>
+          {isQuote && <label htmlFor="slip-note" className="mt-4 block text-sm font-semibold">Note aggiuntive</label>}
+          <textarea id="slip-note" ref={contentRef} aria-label="Nota del foglio" value={activeSlip.content} onChange={handleContentChange} onKeyDown={handleGuideEnter} onBlur={(event) => { if (activeShelf?.id === "preventivi") void setStructuredQuantity(activeSlip.id, fieldValue(event.currentTarget.value, ["Quantità", "Q.tà"])); handleNoteBlur() }} readOnly={isReadOnly} placeholder={activeShelf?.id === "clienti" ? "Recapiti e note sul contatto…" : isQuote ? "Informazioni aggiuntive sul preventivo…" : "Dettagli, articoli, quantità e note…"} className={cn("fernot-paper-note mt-3 min-h-[18rem] w-full resize-y rounded-xl border border-border/80 px-4 py-3 text-[17px] leading-7 text-foreground placeholder:text-muted-foreground/65 focus:outline-none focus:ring-2 focus:ring-ring sm:min-h-[22rem]", isReadOnly && "cursor-default")}/>
         </div>
       </div>
 
@@ -798,13 +842,26 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
 
       {typeof document !== "undefined" && createPortal(
         <article className="fernot-print-sheet" aria-hidden="true">
+          {printFields.quote ? <>
+            <header className="fernot-quote-brand"><img src={slipPrintLogo} alt="Rattazzi" width="118" height="74" /><div>{companyPrintLines.map((line, i) => i === 0 ? <strong key={line}>{line}</strong> : <div key={line}>{line}</div>)}</div></header>
+            <div className="fernot-quote-band" />
+            <div className="fernot-quote-heading"><strong>PREVENTIVO</strong><span>Data: {printFields.quote.date}</span></div>
+            <p className="fernot-quote-subtitle">{printFields.title}</p>
+            <div className="fernot-quote-contact"><div><span><b>Nome:</b> {contactName}</span><span><b>Telefono:</b> {contactPhone}</span></div><p><b>Email:</b> {printFields.email}</p></div>
+            {printFields.quote.lines.length > 0 && <table className="fernot-quote-table"><thead><tr>{quoteHeaders.map((name) => <th key={name}>{name}</th>)}</tr></thead><tbody>{printFields.quote.lines.map((line) => <tr key={line.id}>{quoteLinePrintCells(line).map((cell, index) => <td key={index}>{cell}</td>)}</tr>)}</tbody></table>}
+            <div className="fernot-print-note"><b>Note:</b>{printFields.note.trim() ? "\n" + printFields.note : ""}</div>
+            <footer className="fernot-quote-footer"><span>Firma / Timbro: __________________</span><span>Grazie per averci scelto.</span></footer>
+          </> : <>
           <header className="fernot-print-brand"><img src={slipPrintLogo} alt="Rattazzi" width="118" height="74" /></header>
           <div className="fernot-print-contacts">
             <div><strong>Nome</strong><span>{contactName || "—"}</span></div>
             <div><strong>Telefono</strong><span>{contactPhone || "—"}</span></div>
+            {printFields.email && <div><strong>Email</strong><span>{printFields.email}</span></div>}
           </div>
           <h1><span>{slipPrintHeading(activeSlip.shelfId)}</span>{activeSlip.title.trim() || titleDefault || "Foglio"}</h1>
+          {printFields.lines?.length ? <table className="fernot-quote-table"><thead><tr>{quoteHeaders.map((name) => <th key={name}>{name}</th>)}</tr></thead><tbody>{printFields.lines.map((line) => <tr key={line.id}>{quoteLinePrintCells(line).map((cell, index) => <td key={index}>{cell}</td>)}</tr>)}</tbody></table> : null}
           <div className="fernot-print-note">{activeSlip.content}</div>
+          </>}
         </article>,
         document.body
       )}

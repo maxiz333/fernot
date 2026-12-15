@@ -26,6 +26,8 @@ export interface Slip {
   isUrgent: boolean
   createdAt: Date
   updatedAt: Date
+  quoteLinesJson?: string
+  contactEmail?: string | null
   appMeta?: Record<string, unknown>
   createdByOperatorId?: string
   transformedByOperatorId?: string
@@ -141,7 +143,7 @@ interface StoreState {
   removeSlip: (id: string) => Promise<void>
   updateSlip: (
     id: string,
-    updates: Partial<Pick<Slip, "title" | "content" | "isUrgent" | "shelfId" | "type">>,
+    updates: Partial<Pick<Slip, "title" | "content" | "isUrgent" | "shelfId" | "type" | "quoteLinesJson" | "contactEmail">>,
     options?: { persist?: boolean }
   ) => Promise<void>
   saveSlip: (id: string) => Promise<void>
@@ -168,7 +170,7 @@ const slipLinksCollection = collection(db, "slipLinks")
 const encodeDocPart = (id: string) => encodeURIComponent(id).replace(/[!'()*]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`)
 const linkDocId = (left: string, right: string) => [left, right].sort().map(encodeDocPart).join("!")
 const metaFromData = (data: Record<string, unknown>) => (data.appMeta && typeof data.appMeta === "object" ? data.appMeta as Record<string, unknown> : {})
-const persistedSlipFields = ["title", "content", "shelfId", "type", "isUrgent"] as const
+const persistedSlipFields = ["title", "content", "shelfId", "type", "isUrgent", "quoteLinesJson", "contactEmail"] as const
 type PersistedSlipField = typeof persistedSlipFields[number]
 type EditableSlipFields = Partial<Pick<Slip, PersistedSlipField>>
 // Compare legacy sheets using the same defaults shown by the live subscription.
@@ -178,6 +180,8 @@ const readEditableSlipFields = (data: Record<string, unknown>): Pick<Slip, Persi
   shelfId: typeof data.shelfId === "string" ? data.shelfId : "preventivi",
   type: data.type === "contatto" || data.type === "preventivo" || data.type === "vuoto" ? data.type : "vuoto",
   isUrgent: Boolean(data.isUrgent),
+  quoteLinesJson: typeof data.quoteLinesJson === "string" ? data.quoteLinesJson : "",
+  contactEmail: typeof data.contactEmail === "string" ? data.contactEmail : null,
 })
 
 interface PendingSlipEdit { fields: EditableSlipFields; base: EditableSlipFields; saved?: EditableSlipFields }
@@ -785,7 +789,7 @@ export const useStore = create<StoreState>()((set, get) => ({
       const base = { ...current.base }
       const saved = { ...(current.saved ?? {}) }
       for (const key of Object.keys(updates) as PersistedSlipField[]) {
-        const latestKnownValue = key in saved ? saved[key] : baseline[key]
+        const latestKnownValue = key in saved ? saved[key] : readEditableSlipFields({ ...baseline })[key]
         delete saved[key]
         if (!(key in base)) base[key] = latestKnownValue as never
       }

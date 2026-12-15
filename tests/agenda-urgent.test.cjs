@@ -272,3 +272,45 @@ test("Italian landline prefix and numeric name are handled safely", () => {
   assert.equal(result.name, undefined)
   assert.equal(result.ambiguousContact, true)
 })
+
+test("quote rows and email persist additively without touching legacy content", async () => {
+  const slip = { ...sheet("test", false), shelfId: "preventivi", type: "preventivo", content: "Nota storica" }
+  reset({ title: "Test", shelfId: "preventivi", type: "preventivo", content: slip.content }, slip)
+  const lines = JSON.stringify([{ id: "1", article: "Disco diamantato", quantity: "2", unitPrice: "9,40", totalOverride: "" }])
+  await useStore.getState().updateSlip("test", { quoteLinesJson: lines, contactEmail: "cliente@example.com" })
+  assert.deepEqual(writes, [{ quoteLinesJson: lines, contactEmail: "cliente@example.com", updatedAt: 1 }])
+  assert.equal(documents.get("test").content, "Nota storica")
+  await useStore.getState().updateSlip("test", { contactEmail: "" })
+  assert.equal(documents.get("test").contactEmail, "")
+  assert.equal(documents.get("test").quoteLinesJson, lines)
+})
+
+test("an email saved elsewhere is not overwritten but quote rows can save separately", async () => {
+  const slip = { ...sheet("test", false), contactEmail: "old@example.com" }
+  reset({ title: "Test", contactEmail: "elsewhere@example.com" }, slip)
+  await useStore.getState().updateSlip("test", { contactEmail: "here@example.com" })
+  assert.match(useStore.getState().syncError, /altro dispositivo/)
+  assert.equal(documents.get("test").contactEmail, "elsewhere@example.com")
+  assert.equal(useStore.getState().pendingSlipEdits.test.fields.contactEmail, "here@example.com")
+})
+
+const { quoteTotalCents, quoteTotalInput, quoteLinePrintCells, readQuoteLines, filledQuoteLines, printQuoteDate, newQuoteLine } = require("../lib/slip-quote.ts")
+const priced = { ...newQuoteLine("a"), article: "Tubo", quantity: "2,5", unitPrice: "9,40" }
+test("Italian decimal quote totals round to cents and allow an explicit zero", () => {
+  assert.equal(quoteTotalCents(priced), 2350)
+  assert.equal(quoteTotalCents({ ...priced, quantity: "0,125", unitPrice: "0,04" }), 1)
+  assert.equal(quoteTotalCents({ ...priced, quantity: "0", unitPrice: "0.04" }), 0)
+  assert.equal(quoteTotalCents({ ...priced, totalOverride: "0" }), 0)
+  assert.equal(quoteTotalCents({ ...priced, totalOverride: "18,99" }), 1899)
+  assert.equal(quoteTotalCents({ ...priced, unitPrice: "" }), null)
+  assert.equal(quoteTotalCents({ ...priced, quantity: "1e2" }), null)
+  assert.equal(quoteTotalInput({ ...priced, totalOverride: "0" }), "23,50")
+  assert.deepEqual(quoteLinePrintCells(priced), ["Tubo", "2,5", "9,40", "23,50"])
+})
+test("legacy rows are optional, blanks don't print, date follows Europe/Rome", () => {
+  assert.deepEqual(readQuoteLines(undefined), [])
+  assert.deepEqual(readQuoteLines("invalid"), [])
+  assert.deepEqual(readQuoteLines(JSON.stringify([priced, priced, null])), [priced])
+  assert.deepEqual(filledQuoteLines([newQuoteLine("b"), priced]), [priced])
+  assert.equal(printQuoteDate(new Date("2026-12-15T23:10:00Z")), "16/12/2026")
+})
