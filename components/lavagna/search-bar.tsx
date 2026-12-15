@@ -5,8 +5,9 @@ import { Search, X } from "lucide-react"
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 
-export function SearchBar() {
+export function SearchBar({ onSearchChange }: { onSearchChange?: (query: string) => void }) {
   const { searchQuery, setSearchQuery } = useStore()
+  const change = (query: string) => { setSearchQuery(query); onSearchChange?.(query) }
 
   return (
     <div className="relative w-full">
@@ -14,7 +15,8 @@ export function SearchBar() {
       <Input
         type="text"
         value={searchQuery}
-        onChange={(e) => setSearchQuery(e.target.value)}
+        onChange={(e) => change(e.target.value)}
+        aria-label="Cerca in tutte le sezioni"
         placeholder="Cerca titolo, note o telefono..."
         className="h-9 pl-9 pr-8 bg-secondary border-0 focus-visible:ring-1 focus-visible:ring-primary"
       />
@@ -22,7 +24,7 @@ export function SearchBar() {
         <Button
           variant="ghost"
           size="icon"
-          onClick={() => setSearchQuery("")}
+          onClick={() => change("")}
           className="absolute right-1 top-1/2 h-6 w-6 -translate-y-1/2"
         >
           <X className="h-3 w-3" />

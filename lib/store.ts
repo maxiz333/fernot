@@ -920,7 +920,14 @@ export const useStore = create<StoreState>()((set, get) => ({
     const { slips, searchQuery, activeSidebarShelfId } = get()
     let filtered = slips
 
-    if (activeSidebarShelfId === "preventivi") {
+    const queryText = searchQuery.trim().toLocaleLowerCase("it")
+    // La ricerca usa tutte le schede attive, indipendentemente dallo scaffale aperto.
+    if (queryText) {
+      const normalizedPhoneQuery = queryText.replace(/\D/g, "")
+      filtered = filtered.filter(
+        (s) => s.title.toLocaleLowerCase("it").includes(queryText) || s.content.toLocaleLowerCase("it").includes(queryText) || (normalizedPhoneQuery.length >= 3 && s.content.replace(/\D/g, "").includes(normalizedPhoneQuery))
+      )
+    } else if (activeSidebarShelfId === "preventivi") {
       filtered = filtered.filter((s) => s.shelfId === "preventivi" && s.type === "preventivo")
     } else if (activeSidebarShelfId === "note") {
       filtered = filtered.filter((s) => s.shelfId === "note" || (s.shelfId === "preventivi" && s.type === "vuoto"))
@@ -928,14 +935,6 @@ export const useStore = create<StoreState>()((set, get) => ({
       filtered = filtered.filter((s) => s.shelfId === activeSidebarShelfId)
     } else {
       filtered = filtered.filter((s) => s.shelfId === "preventivi" || s.shelfId === "ordini" || s.shelfId === "note")
-    }
-
-    if (searchQuery.trim()) {
-      const queryText = searchQuery.toLocaleLowerCase("it")
-      const normalizedPhoneQuery = queryText.replace(/\D/g, "")
-      filtered = filtered.filter(
-        (s) => s.title.toLocaleLowerCase("it").includes(queryText) || s.content.toLocaleLowerCase("it").includes(queryText) || (normalizedPhoneQuery.length >= 3 && s.content.replace(/\D/g, "").includes(normalizedPhoneQuery))
-      )
     }
 
     return [...filtered].sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime())

@@ -40,7 +40,7 @@ function formatCompactRelativeTime(date: Date): string {
   return new Intl.DateTimeFormat("it-IT", { day: "2-digit", month: "short" }).format(date)
 }
 
-interface SlipListProps { onSlipSelect?: () => void }
+interface SlipListProps { onSlipSelect?: (slip: Slip) => void }
 type WorkflowFilter = "in_corso" | "accettati" | "non_accettati" | "completati"
 type CreatedDateFilter = "all" | "today" | "yesterday" | "day_before_yesterday"
 const localDateKey = (value: Date) => `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, "0")}-${String(value.getDate()).padStart(2, "0")}`
@@ -51,9 +51,11 @@ export function SlipList({ onSlipSelect }: SlipListProps) {
   const [createdDateFilter, setCreatedDateFilter] = useState<CreatedDateFilter>("all")
   const linkColors = useSlipLinkColors()
   const filteredSlips = getFilteredSlips()
+  const isSearching = searchQuery.trim().length > 0
   const workflowCategory = activeSidebarShelfId === "preventivi" || activeSidebarShelfId === "ordini" ? activeSidebarShelfId : null
   useEffect(() => { setWorkflowFilter("in_corso"); setCreatedDateFilter("all") }, [workflowCategory])
   const visibleSlips = useMemo(() => {
+    if (isSearching) return filteredSlips
     const now = new Date()
     const todayKey = localDateKey(now)
     const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1)
@@ -73,7 +75,7 @@ export function SlipList({ onSlipSelect }: SlipListProps) {
     return workflowFilter === "completati"
       ? results.filter((slip) => isWorkflowClosed(slip, slipStatuses, orderProgress))
       : results.filter((slip) => !isWorkflowClosed(slip, slipStatuses, orderProgress))
-  }, [filteredSlips, workflowCategory, workflowFilter, createdDateFilter, slipStatuses, orderProgress])
+  }, [filteredSlips, isSearching, workflowCategory, workflowFilter, createdDateFilter, slipStatuses, orderProgress])
 
   const getShelfName = (shelfId: string) => shelves.find((s) => s.id === shelfId)?.name || "Sconosciuto"
   const getCategoryLabel = (shelfId: string) => shelfId === "ordini" ? "Ordine articoli" : shelfId === "clienti" ? "Contatto" : shelfId === "preventivi" ? "Preventivo" : getShelfName(shelfId)
@@ -89,7 +91,7 @@ export function SlipList({ onSlipSelect }: SlipListProps) {
   const filterOptions: { id: WorkflowFilter; label: string }[] = workflowCategory === "preventivi"
     ? [{ id: "in_corso", label: "In corso" }, { id: "accettati", label: "Accettati" }, { id: "non_accettati", label: "Non accettati" }]
     : [{ id: "in_corso", label: "In corso" }, { id: "completati", label: "Completati" }]
-  const filterTabs = workflowCategory ? (
+  const filterTabs = workflowCategory && !isSearching ? (
     <div className="shrink-0 border-b border-border px-2 py-2 sm:px-3">
       <div className="fernot-list-filters">
         <div role="group" aria-label={`Stato ${workflowCategory === "preventivi" ? "preventivi" : "ordini"}`} className="fernot-list-filter-options">
@@ -119,8 +121,8 @@ export function SlipList({ onSlipSelect }: SlipListProps) {
     {filterTabs}
     <div className="flex flex-1 items-center justify-center p-8 text-center"><div>
       <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-muted/50"><span className="text-3xl opacity-60">{isLoading ? "⏳" : searchQuery ? "🔍" : "📭"}</span></div>
-      <p className="text-sm font-semibold text-foreground">{isLoading ? "Caricamento fogli…" : workflowCategory ? workflowFilter === "accettati" ? "Nessun preventivo accettato" : workflowFilter === "non_accettati" ? "Nessun preventivo non accettato" : workflowFilter === "completati" ? "Nessun ordine completato" : "Nessuna pratica in corso" : searchQuery ? "Nessun risultato in corso" : "Nessun foglio in questo scaffale"}</p>
-      <p className="mt-1 text-xs text-muted-foreground">{isLoading ? "Sincronizzazione demo in corso" : searchQuery ? "Prova un altro testo oppure cambia filtro" : workflowCategory ? "Le pratiche concluse sono disponibili nei filtri dedicati" : "Crea un nuovo foglio con +"}</p>
+      <p className="text-sm font-semibold text-foreground">{isLoading ? "Caricamento fogli…" : isSearching ? "Nessun risultato" : workflowCategory ? workflowFilter === "accettati" ? "Nessun preventivo accettato" : workflowFilter === "non_accettati" ? "Nessun preventivo non accettato" : workflowFilter === "completati" ? "Nessun ordine completato" : "Nessuna pratica in corso" : "Nessun foglio in questo scaffale"}</p>
+      <p className="mt-1 text-xs text-muted-foreground">{isLoading ? "Sincronizzazione demo in corso" : isSearching ? "Prova un altro titolo, testo o numero di telefono" : workflowCategory ? "Le pratiche concluse sono disponibili nei filtri dedicati" : "Crea un nuovo foglio con +"}</p>
     </div></div>
   </div>
 
@@ -135,7 +137,7 @@ export function SlipList({ onSlipSelect }: SlipListProps) {
           : status === "Ricezione parziale" ? "fernot-status--pending" : status === "Ricevuto completo" || status === "Completato" ? "fernot-status--accepted" : "fernot-status--ordered"
         const categoryStyle = slip.shelfId === "ordini" ? "fernot-category--order" : slip.shelfId === "clienti" ? "fernot-category--contact" : slip.shelfId === "preventivi" ? "fernot-category--quote" : "fernot-category--other"
         const hasCreatedOrder = slip.shelfId === "preventivi" && (slipLinks[slip.id] ?? []).some((peerId) => slipLinkCaptions[slip.id]?.[peerId] === "Ordine creato" && slips.some((peer) => peer.id === peerId && peer.shelfId === "ordini"))
-        return <button key={slip.id} data-selected={selected} data-urgent={slip.isUrgent} onClick={() => { setActiveSlip(slip.id); onSlipSelect?.() }} className={cn("fernot-slip-row group relative w-full border-b px-4 py-3.5 text-left transition-colors border-l-4", index === visibleSlips.length - 1 && "border-b-0")}>
+        return <button key={slip.id} data-selected={selected} data-urgent={slip.isUrgent} onClick={() => { setActiveSlip(slip.id); onSlipSelect?.(slip) }} className={cn("fernot-slip-row group relative w-full border-b px-4 py-3.5 text-left transition-colors border-l-4", index === visibleSlips.length - 1 && "border-b-0")}>
           <div className="flex min-w-0 items-start gap-3">
             <SlipIcon shelfId={slip.shelfId} shelfIcon={shelves.find((shelf) => shelf.id === slip.shelfId)?.icon} linkColor={linkColors.get(slip.id)} className={selected ? "bg-primary/10" : "bg-muted/60"} />
             <div className="min-w-0 flex-1">

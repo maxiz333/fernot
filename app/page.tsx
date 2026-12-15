@@ -18,7 +18,7 @@ import { Input } from "@/components/ui/input"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 
 export default function LavagnaPage() {
-  const { activeSlipId, shelves, activeSidebarShelfId, slips, slipTasks, trash, subscribeToSlips, isLoading } = useStore()
+  const { activeSlipId, shelves, activeSidebarShelfId, slips, slipTasks, trash, subscribeToSlips, isLoading, searchQuery } = useStore()
   const [panelMode, setPanelMode] = useState<"board" | "today" | "calendar" | "trash">("board")
   const [mobileView, setMobileView] = useState<"sidebar" | "list" | "editor">("list")
   const [desktopSlipListVisible, setDesktopSlipListVisible] = useState(true)
@@ -47,6 +47,7 @@ export default function LavagnaPage() {
     return () => window.removeEventListener("hashchange", handleSharedProfileLink)
   }, [])
 
+  const isSearching = searchQuery.trim().length > 0
   const activeShelf = shelves.find((s) => s.id === activeSidebarShelfId)
   const today = new Date()
   const todayKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`
@@ -107,7 +108,7 @@ export default function LavagnaPage() {
         <div className="fernot-header-scroll px-2 py-2 sm:px-4 sm:py-1">
         <div className="flex w-max min-w-full flex-nowrap items-center gap-2 sm:gap-3">
           <div className="flex shrink-0 items-center gap-2 sm:gap-3"><div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-sm sm:h-10 sm:w-10"><span className="text-lg">🔧</span></div><div className="shrink-0"><h1 className="text-base font-bold text-foreground sm:text-lg">Fernot</h1></div></div>
-          <div className="w-56 shrink-0 sm:mx-2 sm:w-auto sm:min-w-[12rem] sm:flex-1 sm:max-w-md"><SearchBar /></div>
+          <div className="w-56 shrink-0 sm:mx-2 sm:w-auto sm:min-w-[12rem] sm:flex-1 sm:max-w-md"><SearchBar onSearchChange={(query) => { if (query.trim()) { setMobileView("list"); setDesktopSlipListVisible(true) } }} /></div>
           <div className="flex w-max shrink-0 items-center gap-0.5 sm:gap-1">
           <Button variant="ghost" size="icon" onClick={() => { setPanelMode("today"); setMobileView("list") }} className={cn("relative h-9 w-9 sm:h-10 sm:w-10", panelMode === "today" && "bg-primary/15 text-primary")} aria-label={`Oggi, ${todayCount} attività`} title="Oggi"><CalendarCheck2 className="h-4 w-4" /><span className="sr-only">Oggi</span><span className="absolute -right-0.5 -top-0.5 min-w-4 rounded-full bg-primary px-1 text-[9px] leading-4 text-primary-foreground">{todayCount}</span></Button>
           <Button variant="ghost" size="icon" onClick={() => { setPanelMode("calendar"); setMobileView("list") }} className={cn("h-9 w-9 sm:h-10 sm:w-10", panelMode === "calendar" && "bg-primary/15 text-primary")} aria-label="Calendario" title="Calendario"><CalendarDays className="h-4 w-4" /><span className="sr-only">Calendario</span></Button>
@@ -127,7 +128,7 @@ export default function LavagnaPage() {
       </nav>
 
       {/* Main Content */}
-      {panelMode !== "board" ? <div className="min-h-0 flex-1 overflow-hidden"><AgendaView mode={panelMode} onOpenSlip={(slip) => openSlipInShelf(slip.id, slip.shelfId)} /></div> : <div className="flex min-h-0 flex-1 overflow-hidden">
+      {panelMode !== "board" && !isSearching ? <div className="min-h-0 flex-1 overflow-hidden"><AgendaView mode={panelMode} onOpenSlip={(slip) => openSlipInShelf(slip.id, slip.shelfId)} /></div> : <div className="flex min-h-0 flex-1 overflow-hidden">
         {/* Middle Panel - Slip List */}
         <div
           id="fernot-slip-list-panel"
@@ -142,7 +143,7 @@ export default function LavagnaPage() {
             <div className="flex min-w-0 items-center gap-2">
               <span className="text-lg">{activeShelf?.id === "preventivi" ? "📈" : activeShelf?.id === "note" ? "📝" : activeShelf?.icon === "package" ? "📦" : activeShelf?.icon === "users" ? "👥" : "📂"}</span>
               <h2 className="min-w-0 truncate text-sm font-semibold text-foreground">
-                {activeShelf?.name || "Tutti"}
+                {isSearching ? "Risultati in tutte le sezioni" : activeShelf?.name || "Tutti"}
               </h2>
               {isLoading && <span className="text-[10px] text-muted-foreground">Caricamento...</span>}
             </div>
@@ -161,7 +162,10 @@ export default function LavagnaPage() {
             </div>
           </div>
           <div className="min-h-0 flex-1">
-            <SlipList onSlipSelect={() => setMobileView("editor")} />
+            <SlipList onSlipSelect={(slip) => {
+              if (isSearching) openSlipInShelf(slip.id, slip.shelfId === "preventivi" && slip.type === "vuoto" ? "note" : slip.shelfId)
+              else setMobileView("editor")
+            }} />
           </div>
         </div>
 
