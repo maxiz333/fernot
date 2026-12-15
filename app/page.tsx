@@ -54,6 +54,7 @@ export default function QuoteDemo() {
     <div className="mx-auto flex w-full max-w-3xl flex-wrap items-center gap-2 p-2 text-sm"><strong>Fernot · dati di prova</strong>
       <button className="rounded border px-2 py-1" onClick={() => open(quote.id, useStore.getState().slips.find((slip) => slip.id === quote.id)?.shelfId ?? "preventivi")}>Apri preventivo</button>
       <button className="rounded border px-2 py-1" onClick={() => open(contact.id, "clienti")}>Apri contatto</button>
+      <button className="rounded border px-2 py-1" onClick={() => document.documentElement.classList.toggle("dark")}>Cambia tema</button>
       <button className="rounded border px-2 py-1" onClick={() => open(note.id, "note")}>Apri nota</button>
     </div>
     <div className="mx-auto min-h-0 w-full max-w-3xl flex-1 border-x border-border">

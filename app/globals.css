@@ -369,3 +369,9 @@
   .fernot-quote-table tr { break-inside: avoid; }
   .fernot-quote-footer { display: flex; justify-content: space-between; gap: 10pt; margin-top: 21pt; font-size: 9pt; break-inside: avoid; }
 }
+
+/* Keep native option popups in the app's selected theme, not the OS theme. */
+select { color-scheme: light; }
+.dark select { color-scheme: dark; }
+select option,
+select optgroup { background-color: var(--popover); color: var(--popover-foreground); }
