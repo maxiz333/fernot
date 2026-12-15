@@ -284,3 +284,43 @@
   padding: 0;
   opacity: 0;
 }
+
+/* Native date control over the compact calendar label, including Safari. */
+.fernot-compact-date-wrap {
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 auto;
+  min-width: 2.75rem;
+  height: 2.75rem;
+  align-items: center;
+  justify-content: center;
+  gap: .25rem;
+  padding-inline: .45rem;
+  border: 1px solid var(--input);
+  border-radius: .75rem;
+  background: color-mix(in oklab, var(--secondary) 40%, transparent);
+  font-size: .75rem;
+  font-weight: 600;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.fernot-compact-date-wrap:focus-within { outline: 2px solid var(--ring); outline-offset: 2px; }
+.fernot-compact-date-wrap > .fernot-compact-date {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.fernot-compact-date::-webkit-calendar-picker-indicator {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  cursor: pointer;
+}
