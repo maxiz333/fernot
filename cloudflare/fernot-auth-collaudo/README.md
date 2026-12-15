@@ -1,0 +1,2 @@
+# Solo collaudo Cloudflare
+Usare esclusivamente il Worker fernot-auth-preview, piano Free. Non collegare Fernot reale. Il build genera credenziali dimostrative e le elimina dai file temporanei senza stamparle. Dopo il primo deploy è richiesto un intervento esplicito per ulteriori modifiche; il comando rifiuta di sovrascrivere una versione diversa da Hello World. Nessun dato, PIN o account di produzione.

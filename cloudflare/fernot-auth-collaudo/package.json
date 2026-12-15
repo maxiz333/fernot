@@ -1,0 +1,12 @@
+{
+  "name": "fernot-auth-collaudo",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "deploy": "node deploy-managed.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "4.171.0"
+  }
+}
