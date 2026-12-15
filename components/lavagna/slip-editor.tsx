@@ -1,6 +1,9 @@
 "use client"
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { createPortal } from "react-dom"
+import type { CSSProperties } from "react"
+import { slipLinkPalette } from "@/lib/slip-link-colors"
 import { useStore, type Slip } from "@/lib/store"
 import { getLocalOperatorName } from "@/lib/operator-local"
 import { isValidPhoneNumber, labeledPhoneFromSlip, normalizePhoneNumber } from "@/lib/contact-utils"
@@ -113,7 +116,6 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
   const [conversionDialogOpen, setConversionDialogOpen] = useState(false)
   const [undoConfirmationOpen, setUndoConfirmationOpen] = useState(false)
   const [linkSearch, setLinkSearch] = useState("")
-  const [relationshipsOpen, setRelationshipsOpen] = useState(false)
   const [organizeOpen, setOrganizeOpen] = useState(false)
   const [contactPanelOpen, setContactPanelOpen] = useState(false)
   const [selectedLinkIds, setSelectedLinkIds] = useState<string[]>([])
@@ -324,7 +326,8 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
     const linked = id !== activeSlip.id && slips.find((slip) => slip.id === id)
     return linked ? [linked] : []
   }) : [], [activeSlip, slipLinks, slips])
-  const linkedCount = linkedSlips.length
+  const groupColor = activeSlip ? linkColors.get(activeSlip.id) : undefined
+  const groupPalette = groupColor ? slipLinkPalette[groupColor.paletteIndex] : undefined
   const [calendarSlipId, setCalendarSlipId] = useState<string | null>(null)
   const calendarDate = taskMeta?.dueDate ? new Date(taskMeta.dueDate + "T12:00:00") : undefined
   const selectedCalendarDate = calendarDate && Number.isFinite(calendarDate.getTime()) ? calendarDate : undefined
@@ -365,6 +368,7 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
     setLinkSearch("")
     setSelectedLinkIds([])
     setLinkSelectionError(null)
+    setRelatedError(null)
     setLinkDialogOpen(true)
   }
 
@@ -393,7 +397,6 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
       || currentSlip?.shelfId === "preventivi" && currentDraft && !currentDraft.contactId && !currentDraft.name && !currentDraft.phone
     ))
     setOrganizeOpen(false)
-    setRelationshipsOpen(false)
     setLinkDialogOpen(false)
     setSelectedLinkIds([])
     setLinkSearch("")
@@ -697,7 +700,13 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-8 sm:py-6">
         <div className="mx-auto max-w-2xl">
           <div className="grid min-w-0 gap-2">
-            <input ref={titleRef} aria-label="Titolo del foglio" type="text" value={focusTitleId === activeSlip.id && titleDefault === activeSlip.title ? "" : activeSlip.title} onChange={handleTitleChange} onBlur={() => { handleTitleBlur(); handleNoteBlur() }} readOnly={isReadOnly} placeholder={activeSlip.shelfId === "preventivi" && activeSlip.type === "preventivo" ? "Nuovo preventivo…" : activeSlip.shelfId === "ordini" ? "Nuovo ordine…" : activeSlip.shelfId === "clienti" ? "Nuovo contatto…" : activeSlip.shelfId === "note" ? "Nuova nota…" : "Nome del foglio"} className={cn("min-w-0 flex-1 border-0 bg-transparent px-0 py-2 text-2xl font-bold leading-tight text-foreground placeholder:text-muted-foreground/55 focus:outline-none focus:ring-0 sm:text-3xl", isReadOnly && "cursor-default")} />
+            <div className="flex min-w-0 items-center gap-2">
+              <input ref={titleRef} aria-label="Titolo del foglio" type="text" value={focusTitleId === activeSlip.id && titleDefault === activeSlip.title ? "" : activeSlip.title} onChange={handleTitleChange} onBlur={() => { handleTitleBlur(); handleNoteBlur() }} readOnly={isReadOnly} placeholder={activeSlip.shelfId === "preventivi" && activeSlip.type === "preventivo" ? "Nuovo preventivo…" : activeSlip.shelfId === "ordini" ? "Nuovo ordine…" : activeSlip.shelfId === "clienti" ? "Nuovo contatto…" : activeSlip.shelfId === "note" ? "Nuova nota…" : "Nome del foglio"} className={cn("min-w-0 flex-1 border-0 bg-transparent px-0 py-2 text-2xl font-bold leading-tight text-foreground placeholder:text-muted-foreground/55 focus:outline-none focus:ring-0 sm:text-3xl", isReadOnly && "cursor-default")} />
+              <Button type="button" variant="ghost" title="Stampa il foglio" onClick={() => window.print()} className="h-11 shrink-0 flex-col gap-0 rounded-xl px-2 text-[10px] font-semibold">
+                <span aria-hidden="true" className="text-base leading-5">🖨️</span>
+                <span>Stampa</span>
+              </Button>
+            </div>
             <div className="flex min-w-0 flex-wrap items-center gap-2">
               {linkColors.has(activeSlip.id) && <SlipIcon shelfId={activeSlip.shelfId} shelfIcon={activeShelf?.icon} linkColor={linkColors.get(activeSlip.id)} className="size-8 bg-muted/60 text-base" />}
               <span className="rounded-full bg-secondary px-2.5 py-1 text-xs font-medium text-secondary-foreground">{categoryLabel}</span>
@@ -752,8 +761,7 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
           </section>}
           <div className="fernot-action-row mt-2">
           {(canAttachContact || isContact) && <div className="contents">
-            {linkedCount > 0 && <Button type="button" variant="outline" className="fernot-action-labeled" aria-label={`Collegamenti (${linkedCount})`} title={`Collegamenti (${linkedCount})`} onClick={() => setRelationshipsOpen(true)}><Link2 className="h-4 w-4 shrink-0"/><span>Collegamenti ({linkedCount})</span></Button>}
-            <Button type="button" variant="ghost" className="fernot-action-labeled" aria-label="Collega" title="Collega fogli esistenti" onClick={openLinkDialog}><Link2 className="h-4 w-4 shrink-0"/><span>Collega</span></Button>
+            <Button type="button" variant="ghost" className={cn("fernot-action-labeled", groupPalette && "fernot-collega-color")} style={groupPalette ? { "--fernot-link-light": groupPalette[1], "--fernot-link-dark": groupPalette[2] } as CSSProperties : undefined} data-link-color={groupColor?.paletteIndex} title={groupPalette ? `Collegato · Gruppo ${groupPalette[0]}` : "Collega fogli esistenti"} onClick={openLinkDialog}><Link2 aria-hidden="true" className="h-4 w-4 shrink-0"/><span>{linkedSlips.length ? "Collegato" : "Collega"}</span></Button>
           </div>}
           {activeShelf?.id === "preventivi" && <div className="contents"><Button type="button" disabled={relatedBusy || isReadOnly} onClick={() => setConversionDialogOpen(true)} aria-label="Trasforma in ordine" title="Trasforma in ordine" className="fernot-action-transform"><ShoppingBasket className="h-4 w-4 shrink-0"/><span>Trasforma in ordine</span></Button>{isReadOnly && <span className="sr-only">Sblocca modifica per trasformare.</span>}</div>}
           <div className="contents">
@@ -789,14 +797,35 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
         </div>
       </div>
 
+      {typeof document !== "undefined" && createPortal(
+        <article className="fernot-print-sheet" aria-hidden="true">
+          <h1>{activeSlip.title.trim() || titleDefault || "Foglio"}</h1>
+          {(contactName || contactPhone) && <p className="fernot-print-contact"><strong>Contatto:</strong> {[contactName, contactPhone].filter(Boolean).join(" · ")}</p>}
+          <div className="fernot-print-note">{activeSlip.content}</div>
+        </article>,
+        document.body
+      )}
+
       <Dialog open={linkDialogOpen} onOpenChange={setLinkDialogOpen}>
         <DialogContent className="max-h-[85dvh] overflow-y-auto rounded-2xl" hiddenTitle="Collega fogli">
-          <DialogHeader><DialogTitle>Collega fogli esistenti</DialogTitle><DialogDescription>Puoi selezionare più fogli. Il collegamento sarà visibile da tutte le schede selezionate.</DialogDescription></DialogHeader>
-          <div className="relative"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" /><Input autoFocus value={linkSearch} onChange={(event) => setLinkSearch(event.target.value)} placeholder="Cerca per titolo o categoria" className="min-h-11 rounded-xl pl-9" /></div>
+          <DialogHeader><DialogTitle>Collega fogli</DialogTitle><DialogDescription>Apri o scollega le schede già collegate, oppure aggiungine altre.</DialogDescription></DialogHeader>
+          <section aria-label="Già collegati" className="space-y-2 border-b border-border pb-3">
+            <h3 className="text-sm font-semibold">Già collegati{linkedSlips.length ? ` (${linkedSlips.length})` : ""}</h3>
+            {linkedSlips.length === 0 && <p className="text-sm text-muted-foreground">Nessun foglio collegato.</p>}
+            {linkedSlips.map((slip) => <div key={slip.id} className="flex min-w-0 items-center gap-2 rounded-xl border border-border p-2">
+              {linkColors.has(slip.id) && <SlipIcon shelfId={slip.shelfId} shelfIcon={shelves.find((shelf) => shelf.id === slip.shelfId)?.icon} linkColor={linkColors.get(slip.id)} className="size-8 bg-muted/60 text-base" />}
+              <button type="button" onClick={() => { setLinkDialogOpen(false); onOpenLinked(slip.id, slip.shelfId) }} className="min-w-0 flex-1 text-left">
+                <span className="block text-xs font-semibold text-primary">{slipLinkCaptions[activeSlip.id]?.[slip.id] || categoryFor(slip, shelves)}</span><span className="block truncate text-sm font-medium">{slip.title}</span>
+              </button>
+              <Button type="button" variant="ghost" size="icon" aria-label={`Scollega ${slip.title}`} disabled={isReadOnly || relatedBusy} onClick={() => { if (activeSlipId) void unlinkSlips(activeSlipId, slip.id) }}><Unlink className="h-4 w-4"/></Button>
+            </div>)}
+          </section>
+          <h3 className="text-sm font-semibold">Aggiungi fogli</h3>
+          <div className="relative"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" /><Input aria-label="Cerca fogli da collegare" value={linkSearch} onChange={(event) => setLinkSearch(event.target.value)} placeholder="Cerca per titolo o categoria" className="min-h-11 rounded-xl pl-9" /></div>
           <div className="max-h-[42dvh] space-y-2 overflow-y-auto">
             {candidates.map((slip) => {
               const selected = selectedLinkIds.includes(slip.id)
-              return <button type="button" key={slip.id} aria-pressed={selected} onClick={() => toggleLinkCandidate(slip, selected)} className={cn("flex min-h-14 w-full items-center gap-3 rounded-xl border p-3 text-left transition-colors", selected ? "border-primary bg-primary/5" : "border-border hover:bg-secondary")}>
+              return <button type="button" key={slip.id} aria-pressed={selected} disabled={isReadOnly || relatedBusy} onClick={() => toggleLinkCandidate(slip, selected)} className={cn("flex min-h-14 w-full items-center gap-3 rounded-xl border p-3 text-left transition-colors", selected ? "border-primary bg-primary/5" : "border-border hover:bg-secondary")}>
                 <span className={cn("flex h-6 w-6 shrink-0 items-center justify-center rounded-md border", selected ? "border-primary bg-primary text-primary-foreground" : "border-input")}>{selected ? <Check className="h-4 w-4" /> : null}</span>
                 <span className="min-w-0"><span className="block text-[11px] font-semibold text-primary">{categoryFor(slip, shelves)}</span><span className="block truncate text-sm font-medium">{slip.title}</span></span>
               </button>
@@ -804,12 +833,9 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
             {!candidates.length && <p className="rounded-xl border border-dashed border-border p-5 text-center text-sm text-muted-foreground">Nessun foglio corrispondente.</p>}
             {linkSelectionError && <p role="status" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-100">{linkSelectionError}</p>}
           </div>
-          <DialogFooter><Button variant="outline" className="min-h-11 rounded-xl" disabled={relatedBusy} onClick={() => setLinkDialogOpen(false)}>Annulla</Button><Button disabled={!selectedLinkIds.length || relatedBusy} className="min-h-11 rounded-xl" onClick={() => void connectSelectedSlips()}>{relatedBusy ? "Collegamento…" : `Collega${selectedLinkIds.length > 1 ? ` (${selectedLinkIds.length})` : ""}`}</Button></DialogFooter>
+          {relatedError && <p role="alert" className="text-sm text-destructive">{relatedError}</p>}
+          <DialogFooter><Button variant="outline" className="min-h-11 rounded-xl" disabled={relatedBusy} onClick={() => setLinkDialogOpen(false)}>Chiudi</Button><Button disabled={!selectedLinkIds.length || relatedBusy || isReadOnly} className="min-h-11 rounded-xl" onClick={() => void connectSelectedSlips()}>{relatedBusy ? "Collegamento…" : `Collega${selectedLinkIds.length > 1 ? ` (${selectedLinkIds.length})` : ""}`}</Button></DialogFooter>
         </DialogContent>
-      </Dialog>
-
-      <Dialog open={relationshipsOpen} onOpenChange={setRelationshipsOpen}>
-        <DialogContent className="max-h-[85dvh] overflow-y-auto rounded-2xl" hiddenTitle="Schede collegate"><DialogHeader><DialogTitle>{isContact ? "Pratiche del contatto" : "Collegamenti"}</DialogTitle><DialogDescription>Tutte le schede collegate sono apribili e il collegamento si può rimuovere senza cancellarle.</DialogDescription></DialogHeader><div className="space-y-2">{linkedSlips.map((slip) => <div key={slip.id} className="flex min-w-0 items-center gap-2 rounded-xl border border-border p-2">{linkColors.has(slip.id) && <SlipIcon shelfId={slip.shelfId} shelfIcon={shelves.find((shelf) => shelf.id === slip.shelfId)?.icon} linkColor={linkColors.get(slip.id)} className="size-8 bg-muted/60 text-base" />}<button type="button" onClick={() => { setRelationshipsOpen(false); onOpenLinked(slip.id, slip.shelfId) }} className="min-w-0 flex-1 text-left"><span className="block text-xs font-semibold text-primary">{slipLinkCaptions[activeSlip.id]?.[slip.id] || categoryFor(slip, shelves)} · {categoryFor(slip, shelves)}</span><span className="block truncate text-sm font-medium">{slip.title}</span></button><Button type="button" variant="ghost" size="icon" aria-label={`Scollega ${slip.title}`} onClick={() => activeSlipId && unlinkSlips(activeSlipId, slip.id)}><Unlink className="h-4 w-4"/></Button></div>)}{!linkedSlips.length && <p className="text-sm text-muted-foreground">Nessun foglio collegato.</p>}</div><DialogFooter><Button variant="outline" className="min-h-11" onClick={() => { openLinkDialog(); setRelationshipsOpen(false) }}>Collega</Button><Button className="min-h-11" onClick={() => setRelationshipsOpen(false)}>Chiudi</Button></DialogFooter></DialogContent>
       </Dialog>
 
       <Dialog open={Boolean(contactChoiceMode)} onOpenChange={(open) => { if (!open) setContactChoiceMode(null) }}>

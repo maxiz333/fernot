@@ -306,3 +306,40 @@
 }
 .fernot-compact-date-wrap:focus-within { outline: 2px solid var(--ring); outline-offset: 2px; }
 .fernot-compact-date-wrap:not(:disabled) { cursor: pointer; }
+
+
+.fernot-action-labeled.fernot-collega-color {
+  --fernot-current-link: var(--fernot-link-light);
+  color: var(--fernot-current-link);
+  border-color: var(--fernot-current-link);
+  background: color-mix(in oklab, var(--fernot-current-link) 10%, var(--background));
+}
+.dark .fernot-action-labeled.fernot-collega-color { --fernot-current-link: var(--fernot-link-dark); }
+.fernot-action-labeled.fernot-collega-color:hover {
+  color: var(--fernot-current-link);
+  background: color-mix(in oklab, var(--fernot-current-link) 19%, var(--background));
+}
+
+.fernot-print-sheet { display: none; }
+@media print {
+  html:has(body > .fernot-print-sheet),
+  body:has(> .fernot-print-sheet) {
+    display: block;
+    height: auto;
+    overflow: visible;
+    background: white;
+    color: black;
+  }
+  body:has(> .fernot-print-sheet) > :not(.fernot-print-sheet) { display: none !important; }
+  body > .fernot-print-sheet {
+    display: block;
+    color: black;
+    background: white;
+    padding: 0.4cm;
+    font: 11pt/1.5 system-ui, sans-serif;
+    overflow-wrap: anywhere;
+  }
+  .fernot-print-sheet h1 { font-size: 19pt; font-weight: 700; margin: 0 0 0.35cm; break-after: avoid; }
+  .fernot-print-contact { margin: 0 0 0.5cm; break-after: avoid; }
+  .fernot-print-note { white-space: pre-wrap; orphans: 3; widows: 3; }
+}
