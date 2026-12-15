@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom"
+import { SlipPrintButton } from "@/components/lavagna/slip-print-button"
 import type { CSSProperties } from "react"
 import { slipLinkPalette } from "@/lib/slip-link-colors"
 import { useStore, type Slip } from "@/lib/store"
@@ -702,10 +703,7 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
           <div className="grid min-w-0 gap-2">
             <div className="flex min-w-0 items-center gap-2">
               <input ref={titleRef} aria-label="Titolo del foglio" type="text" value={focusTitleId === activeSlip.id && titleDefault === activeSlip.title ? "" : activeSlip.title} onChange={handleTitleChange} onBlur={() => { handleTitleBlur(); handleNoteBlur() }} readOnly={isReadOnly} placeholder={activeSlip.shelfId === "preventivi" && activeSlip.type === "preventivo" ? "Nuovo preventivo…" : activeSlip.shelfId === "ordini" ? "Nuovo ordine…" : activeSlip.shelfId === "clienti" ? "Nuovo contatto…" : activeSlip.shelfId === "note" ? "Nuova nota…" : "Nome del foglio"} className={cn("min-w-0 flex-1 border-0 bg-transparent px-0 py-2 text-2xl font-bold leading-tight text-foreground placeholder:text-muted-foreground/55 focus:outline-none focus:ring-0 sm:text-3xl", isReadOnly && "cursor-default")} />
-              <Button type="button" variant="ghost" title="Stampa il foglio" onClick={() => window.print()} className="h-11 shrink-0 flex-col gap-0 rounded-xl px-2 text-[10px] font-semibold">
-                <span aria-hidden="true" className="text-base leading-5">🖨️</span>
-                <span>Stampa</span>
-              </Button>
+              <SlipPrintButton key={activeSlip.id} title={activeSlip.title.trim() || titleDefault || "Foglio"} contact={[contactName, contactPhone].filter(Boolean).join(" · ")} note={activeSlip.content} />
             </div>
             <div className="flex min-w-0 flex-wrap items-center gap-2">
               {linkColors.has(activeSlip.id) && <SlipIcon shelfId={activeSlip.shelfId} shelfIcon={activeShelf?.icon} linkColor={linkColors.get(activeSlip.id)} className="size-8 bg-muted/60 text-base" />}
