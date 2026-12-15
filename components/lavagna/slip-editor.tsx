@@ -8,6 +8,10 @@ import { parseSlipNoteHints } from "@/lib/note-hints"
 import { SlipIcon } from "@/components/lavagna/slip-icon"
 import { useSlipLinkColors } from "@/hooks/use-slip-link-colors"
 import { cn } from "@/lib/utils"
+import { it } from "date-fns/locale"
+import { Calendar } from "@/components/ui/calendar"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { getSlipListEdit } from "@/lib/slip-list-edit"
 import { Lock, LockOpen, Trash2, X, Link2, Unlink, Search, ShoppingBasket, UserRound, CalendarDays, Check, ChevronDown, ChevronUp, Flame } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -316,8 +320,21 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
   const localToday = new Date()
   const localTodayKey = [localToday.getFullYear(), String(localToday.getMonth() + 1).padStart(2, "0"), String(localToday.getDate()).padStart(2, "0")].join("-")
   const linkColors = useSlipLinkColors()
-  const linkedSlips = useMemo(() => activeSlip ? (slipLinks[activeSlip.id] ?? []).map((id) => slips.find((slip) => slip.id === id)).filter((slip): slip is Slip => Boolean(slip)) : [], [activeSlip, slipLinks, slips])
-  const linkedCount = activeSlip ? (slipLinks[activeSlip.id] ?? []).length : 0
+  const linkedSlips = useMemo(() => activeSlip ? [...new Set(slipLinks[activeSlip.id] ?? [])].flatMap((id) => {
+    const linked = id !== activeSlip.id && slips.find((slip) => slip.id === id)
+    return linked ? [linked] : []
+  }) : [], [activeSlip, slipLinks, slips])
+  const linkedCount = linkedSlips.length
+  const [calendarSlipId, setCalendarSlipId] = useState<string | null>(null)
+  const calendarDate = taskMeta?.dueDate ? new Date(taskMeta.dueDate + "T12:00:00") : undefined
+  const selectedCalendarDate = calendarDate && Number.isFinite(calendarDate.getTime()) ? calendarDate : undefined
+  const changeCalendarDate = (date: Date | null) => {
+    if (!activeSlipId || isReadOnly) return
+    const key = date ? [date.getFullYear(), String(date.getMonth() + 1).padStart(2, "0"), String(date.getDate()).padStart(2, "0")].join("-") : null
+    void setSlipDueDate(activeSlipId, key)
+    queueMetaAutosave(activeSlipId)
+    setCalendarSlipId(null)
+  }
   const existingContacts = linkedSlips.filter((slip) => slip.shelfId === "clienti")
   const draftContact = activeSlip ? draftContactInfo[activeSlip.id] : undefined
   const isContact = activeSlip?.shelfId === "clienti"
@@ -425,7 +442,7 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
   }, [activeSlipId, saveSlip])
 
   const handleGuideEnter = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return
+    if (!activeSlipId || isReadOnly || event.key !== "Enter" || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return
     const guides = activeShelf?.id === "ordini"
       ? ["Ordine", "Codice/misura", "Quantità", "Fornitore", "Note"]
       : activeShelf?.id === "preventivi"
@@ -435,6 +452,15 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
     const textarea = event.currentTarget
     const text = textarea.value
     const caret = textarea.selectionStart
+    if (caret !== textarea.selectionEnd) return
+    const edit = getSlipListEdit(text, caret)
+    if (edit) {
+      event.preventDefault()
+      void updateSlip(activeSlipId, { content: edit.content }, { persist: false })
+      queueAutosave(activeSlipId)
+      window.requestAnimationFrame(() => { if (document.activeElement === textarea && textarea.value === edit.content) textarea.setSelectionRange(edit.caret, edit.caret) })
+      return
+    }
     const lineStart = text.lastIndexOf("\n", caret - 1) + 1
     const lineBreak = text.indexOf("\n", caret)
     if (lineBreak < 0) return
@@ -680,11 +706,18 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
             {["preventivi", "ordini", "note"].includes(activeSlip.shelfId) ? <div data-testid="slip-compact-controls" className="flex min-w-0 flex-nowrap items-center gap-1.5">
               {["preventivi", "ordini", "note"].includes(activeSlip.shelfId) && <Button type="button" variant="outline" aria-pressed={activeSlip.isUrgent} aria-label={activeSlip.isUrgent ? "🔥 Urgente, attivo. Disattiva" : "🔥 Urgente, disattivato. Attiva"} title={activeSlip.isUrgent ? "Disattiva urgenza" : "Segna urgente senza impostare una scadenza"} disabled={isReadOnly} onClick={() => { void updateSlip(activeSlip.id, { isUrgent: !activeSlip.isUrgent }) }} className={cn("h-11 shrink-0 justify-start gap-1 rounded-xl border-input px-2 text-xs font-semibold", activeSlip.isUrgent ? "!border-red-300 bg-red-50 text-red-800 hover:bg-red-100 dark:!border-red-900 dark:bg-red-950 dark:text-red-200 dark:hover:bg-red-900" : "border-border bg-secondary/40 text-muted-foreground hover:bg-secondary")}><Flame aria-hidden="true" className={cn("size-3.5", activeSlip.isUrgent && "fill-red-500 text-red-600 dark:fill-red-400 dark:text-red-300")}/><span>Urgente</span></Button>}
               {(activeShelf?.id === "preventivi" || activeShelf?.id === "ordini") && <label className="min-w-0 max-w-[11rem] flex-1 text-xs font-semibold text-muted-foreground"><span className="sr-only">Stato</span><span className="relative block min-w-0"><select id="slip-work-status" disabled={isReadOnly} value={slipStatuses[activeSlip.id] ?? (activeShelf.id === "preventivi" ? "bozza" : "da_ordinare")} onChange={(event) => { void setSlipStatus(activeSlip.id, event.target.value as "bozza" | "inviato" | "accettato" | "rifiutato" | "da_ordinare" | "ordinato" | "completato"); queueMetaAutosave(activeSlip.id) }} className="h-11 w-full min-w-0 appearance-none truncate rounded-xl border border-input bg-secondary/40 py-0 pl-2 pr-6 text-xs font-semibold text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50">{activeShelf.id === "preventivi" ? <><option value="bozza">Bozza</option><option value="inviato">Inviato</option><option value="accettato">Accettato</option><option value="rifiutato">Non accettato</option></> : <><option value="da_ordinare">Da ordinare</option><option value="ordinato">Ordinato</option><option value="completato">Completato</option></>}</select><ChevronDown aria-hidden="true" className="pointer-events-none absolute right-1.5 top-1/2 size-3.5 -translate-y-1/2" /></span></label>}
-              <label className={cn("fernot-compact-date-wrap", isReadOnly && "opacity-50")} htmlFor="slip-due-date" title="Scadenza / promemoria">
-                <span aria-hidden="true">📅</span>
-                {taskMeta?.dueDate && <time aria-hidden="true" dateTime={taskMeta.dueDate}>{taskMeta.dueDate.slice(8, 10)}/{taskMeta.dueDate.slice(5, 7)}/{taskMeta.dueDate.slice(2, 4)}</time>}
-                <Input id="slip-due-date" type="date" value={taskMeta?.dueDate ?? ""} disabled={isReadOnly} onChange={(event) => { if (activeSlipId) { void setSlipDueDate(activeSlipId, event.target.value || null); queueMetaAutosave(activeSlipId) } }} aria-label="Scadenza o promemoria" className="fernot-compact-date"/>
-              </label>
+              <Popover key={activeSlip.id} open={calendarSlipId === activeSlip.id} onOpenChange={(open) => setCalendarSlipId(open ? activeSlip.id : null)}>
+                <PopoverTrigger asChild>
+                  <button type="button" className={cn("fernot-compact-date-wrap", isReadOnly && "opacity-50")} disabled={isReadOnly} aria-label="Scadenza o promemoria" title="Scadenza / promemoria">
+                    <span aria-hidden="true">📅</span>
+                    {taskMeta?.dueDate && <time dateTime={taskMeta.dueDate}>{taskMeta.dueDate.slice(8, 10)}/{taskMeta.dueDate.slice(5, 7)}/{taskMeta.dueDate.slice(2, 4)}</time>}
+                  </button>
+                </PopoverTrigger>
+                <PopoverContent align="end" aria-label="Calendario scadenza" className="w-auto max-w-[calc(100vw-1rem)] p-1">
+                  <Calendar mode="single" locale={it} defaultMonth={selectedCalendarDate} selected={selectedCalendarDate} onSelect={(date) => { if (date) changeCalendarDate(date) }} />
+                  {taskMeta?.dueDate && <Button type="button" variant="ghost" size="sm" className="w-full" onClick={() => changeCalendarDate(null)}>Rimuovi data</Button>}
+                </PopoverContent>
+              </Popover>
             </div> : <label className="grid max-w-[11rem] min-w-0 gap-1 text-xs font-semibold text-muted-foreground" htmlFor="slip-due-date">
               Scadenza / promemoria
               <span className="relative block min-w-0">
