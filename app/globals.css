@@ -339,7 +339,13 @@
     font: 11pt/1.5 system-ui, sans-serif;
     overflow-wrap: anywhere;
   }
-  .fernot-print-sheet h1 { font-size: 19pt; font-weight: 700; margin: 0 0 0.35cm; break-after: avoid; }
-  .fernot-print-contact { margin: 0 0 0.5cm; break-after: avoid; }
+  .fernot-print-brand { border-bottom: 3pt solid #e5bf11; padding-bottom: 12pt; margin-bottom: 17pt; break-after: avoid; }
+  .fernot-print-brand img { width: 118pt; height: 74pt; object-fit: contain; object-position: left center; }
+  .fernot-print-contacts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9pt; margin-bottom: 18pt; break-inside: avoid; break-after: avoid; }
+  .fernot-print-contacts > div { background: #f5f5f4; padding: 7pt 10pt; border: 0.5pt solid #e4e4e7; }
+  .fernot-print-contacts strong { display: block; color: #52525b; font-size: 8pt; text-transform: uppercase; letter-spacing: 0.5pt; }
+  .fernot-print-contacts span { display: block; margin-top: 3pt; font-size: 12pt; }
+  .fernot-print-sheet h1 { display: grid; grid-template-columns: 83pt minmax(0, 1fr); align-items: baseline; gap: 10pt; font-size: 19pt; font-weight: 700; margin: 0 0 12pt; padding-bottom: 11pt; border-bottom: 0.7pt solid #d4d4d8; break-after: avoid; }
+  .fernot-print-sheet h1 span { color: #52525b; font-size: 10pt; }
   .fernot-print-note { white-space: pre-wrap; orphans: 3; widows: 3; }
 }

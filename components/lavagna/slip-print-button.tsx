@@ -9,7 +9,7 @@ import { whatsappDraftUrl } from "@/lib/slip-whatsapp"
 
 type PdfState = { file: File; url: string; share: boolean }
 
-export function SlipPrintButton({ phone = "", ...fields }: SlipPrintFields & { phone?: string }) {
+export function SlipPrintButton(fields: SlipPrintFields) {
   const [job, setJob] = useState<SlipPrintFields | null>(null)
   const [pdf, setPdf] = useState<PdfState | null>(null)
   const [error, setError] = useState("")
@@ -104,7 +104,7 @@ export function SlipPrintButton({ phone = "", ...fields }: SlipPrintFields & { p
       </Button>
       {messageOpen && <div className="absolute right-0 top-full z-30 mt-1 rounded-xl border border-border bg-popover p-1 shadow-lg">
         <a ref={messageLink} className="flex min-h-11 items-center gap-2 whitespace-nowrap rounded-lg px-2.5 text-sm font-semibold text-popover-foreground hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
-          aria-label="Messaggio WhatsApp" href={whatsappDraftUrl(fields.title, fields.note, phone)} target={isAppleMobile() ? undefined : "_blank"} rel="noopener noreferrer">
+          aria-label="Messaggio WhatsApp" href={whatsappDraftUrl(fields.title, fields.note, fields.phone)} target={isAppleMobile() ? undefined : "_blank"} rel="noopener noreferrer">
           <span aria-hidden="true" className="relative inline-grid size-6 shrink-0 place-items-center rounded-full bg-[#12854b] text-white">
             <MessageCircle className="size-4.5"/><Phone className="absolute size-2"/>
           </span>

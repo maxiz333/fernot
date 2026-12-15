@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { SlipPrintButton } from "@/components/lavagna/slip-print-button"
+import { slipPrintHeading, slipPrintLogo } from "@/lib/slip-print-pdf"
 import type { CSSProperties } from "react"
 import { slipLinkPalette } from "@/lib/slip-link-colors"
 import { useStore, type Slip } from "@/lib/store"
@@ -703,7 +704,7 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
           <div className="grid min-w-0 gap-2">
             <div className="flex min-w-0 items-center gap-2">
               <input ref={titleRef} aria-label="Titolo del foglio" type="text" value={focusTitleId === activeSlip.id && titleDefault === activeSlip.title ? "" : activeSlip.title} onChange={handleTitleChange} onBlur={() => { handleTitleBlur(); handleNoteBlur() }} readOnly={isReadOnly} placeholder={activeSlip.shelfId === "preventivi" && activeSlip.type === "preventivo" ? "Nuovo preventivo…" : activeSlip.shelfId === "ordini" ? "Nuovo ordine…" : activeSlip.shelfId === "clienti" ? "Nuovo contatto…" : activeSlip.shelfId === "note" ? "Nuova nota…" : "Nome del foglio"} className={cn("min-w-0 flex-1 border-0 bg-transparent px-0 py-2 text-2xl font-bold leading-tight text-foreground placeholder:text-muted-foreground/55 focus:outline-none focus:ring-0 sm:text-3xl", isReadOnly && "cursor-default")} />
-              <SlipPrintButton key={activeSlip.id} title={activeSlip.title.trim() || titleDefault || "Foglio"} contact={[contactName, contactPhone].filter(Boolean).join(" · ")} note={activeSlip.content} phone={contactPhone} />
+              <SlipPrintButton key={activeSlip.id} title={activeSlip.title.trim() || titleDefault || "Foglio"} contactName={contactName} phone={contactPhone} heading={slipPrintHeading(activeSlip.shelfId)} note={activeSlip.content} />
             </div>
             <div className="flex min-w-0 flex-wrap items-center gap-2">
               {linkColors.has(activeSlip.id) && <SlipIcon shelfId={activeSlip.shelfId} shelfIcon={activeShelf?.icon} linkColor={linkColors.get(activeSlip.id)} className="size-8 bg-muted/60 text-base" />}
@@ -797,8 +798,12 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
 
       {typeof document !== "undefined" && createPortal(
         <article className="fernot-print-sheet" aria-hidden="true">
-          <h1>{activeSlip.title.trim() || titleDefault || "Foglio"}</h1>
-          {(contactName || contactPhone) && <p className="fernot-print-contact"><strong>Contatto:</strong> {[contactName, contactPhone].filter(Boolean).join(" · ")}</p>}
+          <header className="fernot-print-brand"><img src={slipPrintLogo} alt="Rattazzi" width="118" height="74" /></header>
+          <div className="fernot-print-contacts">
+            <div><strong>Nome</strong><span>{contactName || "—"}</span></div>
+            <div><strong>Telefono</strong><span>{contactPhone || "—"}</span></div>
+          </div>
+          <h1><span>{slipPrintHeading(activeSlip.shelfId)}</span>{activeSlip.title.trim() || titleDefault || "Foglio"}</h1>
           <div className="fernot-print-note">{activeSlip.content}</div>
         </article>,
         document.body
