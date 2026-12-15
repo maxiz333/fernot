@@ -1,210 +1,63 @@
 "use client"
 
-import { agendaSection } from "@/lib/agenda-today"
-import { useCallback, useEffect, useState } from "react"
-import { SlipList } from "@/components/lavagna/slip-list"
+import { useEffect, useState } from "react"
 import { SlipEditor } from "@/components/lavagna/slip-editor"
-import { QuickActions } from "@/components/lavagna/quick-actions"
-import { AgendaView } from "@/components/lavagna/agenda-view"
-import { SearchBar } from "@/components/lavagna/search-bar"
-import { useStore, isWorkflowClosed } from "@/lib/store"
-import { cn } from "@/lib/utils"
-import { ChevronLeft, PanelLeftClose, PanelLeftOpen, FileText, Package, Users, FolderOpen, Sun, Moon, CalendarCheck2, CalendarDays, Trash2, UserRound, Share2, LogOut } from "lucide-react"
-import { Button } from "@/components/ui/button"
-import { OperatorGate } from "@/components/lavagna/operator-gate"
-import { clearLocalOperatorSession, getLocalOperatorId, getLocalOperatorName, buildSharedOperatorLink, hasPendingSharedOperatorLink } from "@/lib/operator-local"
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { Input } from "@/components/ui/input"
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { useStore, type Slip } from "@/lib/store"
 
-export default function LavagnaPage() {
-  const { activeSlipId, shelves, activeSidebarShelfId, slips, slipTasks, trash, subscribeToSlips, isLoading, searchQuery } = useStore()
-  const [panelMode, setPanelMode] = useState<"board" | "today" | "calendar" | "trash">("board")
-  const [mobileView, setMobileView] = useState<"sidebar" | "list" | "editor">("list")
-  const [desktopSlipListVisible, setDesktopSlipListVisible] = useState(true)
-  const [theme, setTheme] = useState<"light" | "dark">("light")
-  const [operatorReady, setOperatorReady] = useState(false)
-  const [operatorName, setOperatorName] = useState("")
-  const [focusTitleId, setFocusTitleId] = useState<string | null>(null)
-  const [profileLink, setProfileLink] = useState("")
-  const [profileLinkOpen, setProfileLinkOpen] = useState(false)
-  const [profileLinkMessage, setProfileLinkMessage] = useState("")
+const date = new Date("2026-12-15T10:00:00+01:00")
+const quote: Slip = {
+  id: "demo-preventivo", shelfId: "preventivi", type: "preventivo",
+  title: "Materiale per officina", content: "Ritiro in ferramenta.\nMateriale pronto su conferma.",
+  isUrgent: false, createdAt: date, updatedAt: date,
+  quoteLinesJson: JSON.stringify([
+    { id: "demo-riga-1", article: "Dischi abrasivi Ø 115 mm", quantity: "3", unitPrice: "4,90", totalOverride: "" },
+    { id: "demo-riga-2", article: "Guanti da lavoro", quantity: "2", unitPrice: "6,80", totalOverride: "12,50" },
+  ]),
+}
+const contact: Slip = {
+  id: "demo-cliente", shelfId: "clienti", type: "contatto", title: "Mario Rossi",
+  content: "Nome: Mario Rossi\nTelefono: 000 000 0000", contactEmail: "mario@example.com", isUrgent: false, createdAt: date, updatedAt: date,
+}
+const note: Slip = { id: "demo-nota", shelfId: "note", type: "vuoto", title: "Nota di prova", content: "Esempio di nota.", isUrgent: false, createdAt: date, updatedAt: date }
+const storageKey = "fernot-preventivo-demo-v1"
+const noOp = async () => {}
+const persist = (slips: Slip[]) => {
+  try { localStorage.setItem(storageKey, JSON.stringify(slips)) } catch {}
+  return { slips, allSlips: slips }
+}
 
-  const enterWithOperator = useCallback(() => {
-    if (hasPendingSharedOperatorLink()) return
-    const id = getLocalOperatorId()
-    setOperatorName(getLocalOperatorName(id) ?? "Operatore")
-    setOperatorReady(Boolean(id))
+export default function QuoteDemo() {
+  const [ready, setReady] = useState(false)
+  const open = (id: string, shelfId: string) => useStore.setState({ activeSlipId: id, activeSidebarShelfId: shelfId })
+  useEffect(() => {
+    let slips = [quote, contact, note]
+    try {
+      const saved = JSON.parse(localStorage.getItem(storageKey) || "null") as Slip[] | null
+      if (Array.isArray(saved) && saved.every((item) => slips.some((entry) => entry.id === item.id))) slips = saved.map((item) => ({ ...item, createdAt: new Date(item.createdAt), updatedAt: new Date(item.updatedAt) }))
+    } catch {}
+    useStore.setState({
+      slips, allSlips: slips, isLoading: false, activeSlipId: quote.id, activeSidebarShelfId: slips[0].shelfId,
+      slipLinks: { [quote.id]: [contact.id], [contact.id]: [quote.id] }, draftContactInfo: {},
+      updateSlip: async (id, fields) => { useStore.setState((state) => persist(state.slips.map((slip) => slip.id === id ? { ...slip, ...fields } : slip))) },
+      saveSlip: noOp, flushSlipMeta: noOp, setStructuredQuantity: noOp, labelSlipLink: noOp,
+      linkSlipsTogether: noOp, unlinkSlips: noOp, setSlipDueDate: noOp, setSlipStatus: noOp,
+      ensureDraftContact: () => {}, removeSlip: noOp,
+      addSlip: async () => { throw new Error("Non disponibile nella prova") },
+      transformQuoteToOrder: async (id) => {
+        useStore.setState((state) => ({ ...persist(state.slips.map((slip) => slip.id === id ? { ...slip, shelfId: "ordini", type: "vuoto" } : slip)), slipOrigins: { [id]: "preventivo" } }))
+        return true
+      },
+    })
+    setReady(true)
   }, [])
-
-  useEffect(() => { enterWithOperator() }, [enterWithOperator])
-
-  useEffect(() => {
-    const handleSharedProfileLink = () => {
-      if (hasPendingSharedOperatorLink()) setOperatorReady(false)
-    }
-    window.addEventListener("hashchange", handleSharedProfileLink)
-    return () => window.removeEventListener("hashchange", handleSharedProfileLink)
-  }, [])
-
-  const isSearching = searchQuery.trim().length > 0
-  const activeShelf = shelves.find((s) => s.id === activeSidebarShelfId)
-  const today = new Date()
-  const todayKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`
-  const todayCount = slips.filter((slip) => {
-    const section = agendaSection(slip, slipTasks[slip.id], todayKey)
-    return section !== null && section !== "done"
-  }).length
-  const chooseShelf = (shelfId: string | null) => {
-    // Switching category returns to that category's list and clears a detail from the previous one.
-    useStore.getState().setActiveSlip(null)
-    useStore.getState().setActiveSidebarShelf(shelfId)
-    setPanelMode("board")
-    setMobileView("list")
-    setDesktopSlipListVisible(true)
-  }
-  const shelfIcon = (icon?: string) => icon === "file-text" ? FileText : icon === "package" ? Package : icon === "users" ? Users : icon === "sticky-note" ? FileText : FolderOpen
-  const primaryShelves = shelves.filter((shelf) => ["preventivi", "ordini", "clienti", "note"].includes(shelf.id))
-
-  const applyTheme = (next: "light" | "dark") => {
-    setTheme(next)
-    document.documentElement.classList.toggle("dark", next === "dark")
-    try { window.localStorage.setItem("fernot-theme", next) } catch { /* storage can be unavailable */ }
-  }
-
-  const openSlipInShelf = (id: string, shelfId: string) => {
-    setFocusTitleId(null)
-    useStore.getState().setActiveSidebarShelf(shelfId)
-    useStore.getState().setActiveSlip(id)
-    setPanelMode("board")
-    setDesktopSlipListVisible(true)
-    setMobileView("editor")
-  }
-
-  useEffect(() => {
-    if (!operatorReady) return
-    const unsubscribe = subscribeToSlips()
-    return () => unsubscribe()
-  }, [subscribeToSlips, operatorReady])
-
-  useEffect(() => {
-    if (!operatorReady) return
-    const retryLocalEdits = () => { Object.keys(useStore.getState().pendingSlipEdits).forEach((id) => { void useStore.getState().saveSlip(id) }); useStore.getState().retryOrderProgress(); useStore.getState().retrySlipMeta() }
-    window.addEventListener("online", retryLocalEdits)
-    return () => window.removeEventListener("online", retryLocalEdits)
-  }, [operatorReady])
-
-  useEffect(() => {
-    try { applyTheme(window.localStorage.getItem("fernot-theme") === "dark" ? "dark" : "light") }
-    catch { applyTheme("light") }
-  }, [])
-
-  if (!operatorReady) return <OperatorGate onReady={enterWithOperator} />
-
-  return (
-    <div className="flex h-dvh flex-col overflow-x-clip bg-background">
-      {/* Compact header: actions stay within reach on narrow screens. */}
-      <header className="relative z-20 min-w-0 shrink-0 overflow-hidden border-b border-border bg-card shadow-sm">
-        <div className="fernot-header-scroll px-2 py-2 sm:px-4 sm:py-1">
-        <div className="flex w-max min-w-full flex-nowrap items-center gap-2 sm:gap-3">
-          <div className="flex shrink-0 items-center gap-2 sm:gap-3"><div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-sm sm:h-10 sm:w-10"><span className="text-lg">🔧</span></div><div className="shrink-0"><h1 className="text-base font-bold text-foreground sm:text-lg">Fernot</h1></div></div>
-          <div className="w-56 shrink-0 sm:mx-2 sm:w-auto sm:min-w-[12rem] sm:flex-1 sm:max-w-md"><SearchBar onSearchChange={(query) => { if (query.trim()) { setMobileView("list"); setDesktopSlipListVisible(true) } }} /></div>
-          <div className="flex w-max shrink-0 items-center gap-0.5 sm:gap-1">
-          <Button variant="ghost" size="icon" onClick={() => { setPanelMode("today"); setMobileView("list") }} className={cn("relative h-9 w-9 sm:h-10 sm:w-10", panelMode === "today" && "bg-primary/15 text-primary")} aria-label={`Oggi, ${todayCount} attività`} title="Oggi"><CalendarCheck2 className="h-4 w-4" /><span className="sr-only">Oggi</span><span className="absolute -right-0.5 -top-0.5 min-w-4 rounded-full bg-primary px-1 text-[9px] leading-4 text-primary-foreground">{todayCount}</span></Button>
-          <Button variant="ghost" size="icon" onClick={() => { setPanelMode("calendar"); setMobileView("list") }} className={cn("h-9 w-9 sm:h-10 sm:w-10", panelMode === "calendar" && "bg-primary/15 text-primary")} aria-label="Calendario" title="Calendario"><CalendarDays className="h-4 w-4" /><span className="sr-only">Calendario</span></Button>
-          <Button variant="ghost" size="icon" onClick={() => { setPanelMode("trash"); setMobileView("list") }} className={cn("relative h-9 w-9 sm:h-10 sm:w-10", panelMode === "trash" && "bg-primary/15 text-primary")} aria-label={`Cestino, ${trash.length} fogli`} title="Cestino"><Trash2 className="h-4 w-4" /><span className="sr-only">Cestino</span>{trash.length > 0 && <span className="absolute -right-0.5 -top-0.5 min-w-4 rounded-full bg-secondary px-1 text-[9px] leading-4 text-secondary-foreground">{trash.length}</span>}</Button>
-          <Button variant="ghost" size="icon" onClick={() => applyTheme(theme === "dark" ? "light" : "dark")} className="h-9 w-9 sm:h-10 sm:w-10" aria-label={`Tema ${theme === "dark" ? "scuro" : "chiaro"}; passa al tema ${theme === "dark" ? "chiaro" : "scuro"}`} title={theme === "dark" ? "Tema chiaro" : "Tema scuro"}>{theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}<span className="sr-only">{theme === "dark" ? "Tema chiaro" : "Tema scuro"}</span></Button>
-          <DropdownMenu><DropdownMenuTrigger asChild><Button variant="ghost" size="sm" className="h-9 w-max shrink-0 gap-1 px-2 sm:h-10 sm:px-3" aria-label={`Operatore attivo: ${operatorName}`} title={`Operatore (${operatorName})`}><UserRound className="h-4 w-4 shrink-0"/><span className="whitespace-nowrap text-xs">{operatorName}</span></Button></DropdownMenuTrigger><DropdownMenuContent align="end" className="w-56"><DropdownMenuItem onSelect={() => { clearLocalOperatorSession(); setOperatorReady(false) }} className="min-h-11 gap-2"><LogOut className="h-4 w-4"/>Cambia operatore</DropdownMenuItem><DropdownMenuItem onSelect={() => { try { setProfileLink(buildSharedOperatorLink()); setProfileLinkMessage(""); setProfileLinkOpen(true) } catch (error) { setProfileLinkMessage(error instanceof Error ? error.message : "Impossibile creare il link."); setProfileLinkOpen(true) } }} className="min-h-11 gap-2"><Share2 className="h-4 w-4"/>Crea link profili</DropdownMenuItem></DropdownMenuContent></DropdownMenu>
-          </div>
-        </div>
-        </div>
-      </header>
-      <nav aria-label="Categorie" className="flex min-w-0 shrink-0 items-center gap-1 border-b border-border bg-card px-2 py-2 sm:gap-2 sm:px-3 lg:px-6">
-        <div className="category-nav-scroll flex min-w-0 flex-1 flex-nowrap items-center gap-2 overflow-x-auto overscroll-x-contain whitespace-nowrap">
-        <Button variant="ghost" size="icon" onClick={() => setDesktopSlipListVisible((prev) => !prev)} className="hidden h-9 w-9 shrink-0 hover:bg-primary/10 sm:inline-flex" aria-label="Mostra o nascondi lista fogli" aria-expanded={desktopSlipListVisible} aria-controls="fernot-slip-list-panel" title={desktopSlipListVisible ? "Nascondi lista" : "Mostra lista"}>{desktopSlipListVisible ? <PanelLeftClose className="h-4 w-4" /> : <PanelLeftOpen className="h-4 w-4" />}</Button>
-        <Button size="sm" variant={activeSidebarShelfId === null ? "default" : "outline"} onClick={() => chooseShelf(null)} className="category-nav-button h-9 shrink-0 gap-1.5 rounded-xl px-2.5 sm:gap-2 sm:px-3"><FolderOpen className="h-4 w-4" /><span>Tutti</span><span className="rounded-full border border-border bg-secondary px-1.5 text-[10px] font-semibold text-secondary-foreground">{slips.filter((slip) => ["preventivi", "ordini", "note"].includes(slip.shelfId) && !isWorkflowClosed(slip, useStore.getState().slipStatuses, useStore.getState().orderProgress)).length}</span></Button>
-        {primaryShelves.map((shelf) => { const Icon = shelfIcon(shelf.icon); const count = slips.filter((slip) => (shelf.id === "preventivi" ? slip.shelfId === "preventivi" && slip.type === "preventivo" : shelf.id === "note" ? slip.shelfId === "note" || (slip.shelfId === "preventivi" && slip.type === "vuoto") : slip.shelfId === shelf.id) && !isWorkflowClosed(slip, useStore.getState().slipStatuses, useStore.getState().orderProgress)).length; const selected = activeSidebarShelfId === shelf.id; return <Button key={shelf.id} size="sm" variant={selected ? "default" : "outline"} onClick={() => chooseShelf(shelf.id)} className="category-nav-button h-9 shrink-0 gap-1.5 rounded-xl px-2.5 sm:gap-2 sm:px-3">{shelf.id === "preventivi" || shelf.id === "note" ? <span aria-hidden="true" className="text-sm leading-none">{shelf.id === "preventivi" ? "📈" : "📝"}</span> : <Icon className="h-4 w-4" />}<span>{shelf.name}</span><span className="rounded-full border border-border bg-secondary px-1.5 text-[10px] font-semibold text-secondary-foreground">{count}</span></Button> })}
-        </div>
-      </nav>
-
-      {/* Main Content */}
-      {panelMode !== "board" && !isSearching ? <div className="min-h-0 flex-1 overflow-hidden"><AgendaView mode={panelMode} onOpenSlip={(slip) => openSlipInShelf(slip.id, slip.shelfId)} /></div> : <div className="flex min-h-0 flex-1 overflow-hidden">
-        {/* Middle Panel - Slip List */}
-        <div
-          id="fernot-slip-list-panel"
-          className={cn(
-            "min-h-0 w-full shrink-0 flex-col border-r border-border bg-card/50 backdrop-blur-sm sm:w-80",
-            mobileView === "list" ? "flex" : "hidden",
-            desktopSlipListVisible ? "sm:flex" : "sm:hidden"
-          )}
-        >
-          {/* Panel Header */}
-          <div className="flex min-w-0 h-14 shrink-0 items-center justify-between gap-2 border-b border-border bg-gradient-to-r from-transparent to-secondary/30 px-3 sm:px-4">
-            <div className="flex min-w-0 items-center gap-2">
-              <span className="text-lg">{activeShelf?.id === "preventivi" ? "📈" : activeShelf?.id === "note" ? "📝" : activeShelf?.icon === "package" ? "📦" : activeShelf?.icon === "users" ? "👥" : "📂"}</span>
-              <h2 className="min-w-0 truncate text-sm font-semibold text-foreground">
-                {isSearching ? "Risultati in tutte le sezioni" : activeShelf?.name || "Tutti"}
-              </h2>
-              {isLoading && <span className="text-[10px] text-muted-foreground">Caricamento...</span>}
-            </div>
-            <div id="fernot-list-actions" className="flex shrink-0 items-center gap-1.5">
-            {activeSlipId && !["preventivi", "ordini", "clienti", "note"].includes(activeSidebarShelfId ?? "") && (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => setMobileView("editor")}
-                className="sm:hidden text-primary gap-1"
-              >
-                Apri
-                <ChevronLeft className="h-4 w-4 rotate-180" />
-              </Button>
-            )}
-            </div>
-          </div>
-          <div className="min-h-0 flex-1">
-            <SlipList onSlipSelect={(slip) => {
-              if (isSearching) openSlipInShelf(slip.id, slip.shelfId === "preventivi" && slip.type === "vuoto" ? "note" : slip.shelfId)
-              else setMobileView("editor")
-            }} />
-          </div>
-        </div>
-
-        {/* Right Panel - Editor */}
-        <div
-          className={cn(
-            "flex-1 flex flex-col min-w-0 bg-gradient-to-br from-card via-card to-secondary/20",
-            mobileView !== "editor" && "hidden sm:flex"
-          )}
-        >
-          {/* Mobile: Back button */}
-          <div className="flex h-12 items-center justify-between border-b border-border px-4 sm:hidden bg-card/80">
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => setMobileView("list")}
-              className="gap-1 text-muted-foreground"
-            >
-              <ChevronLeft className="h-4 w-4" />
-              Indietro
-            </Button>
-            <span className="truncate text-xs font-medium text-muted-foreground">{activeShelf?.name || "Tutti"}</span>
-          </div>
-          <div className="flex-1 overflow-hidden">
-            <SlipEditor onOpenLinked={(id, shelfId) => openSlipInShelf(id, shelfId)} focusTitleId={focusTitleId} onTitleFocusHandled={(id) => setFocusTitleId((current) => current === id ? null : current)} />
-          </div>
-        </div>
-      </div>}
-
-      {panelMode === "board" && <QuickActions onCreateSuccess={(id, shelfId) => { openSlipInShelf(id, shelfId); setFocusTitleId(id) }} />}
-
-      <Dialog open={profileLinkOpen} onOpenChange={setProfileLinkOpen}>
-        <DialogContent className="max-w-lg rounded-2xl">
-          <DialogHeader><DialogTitle>Configura un altro dispositivo</DialogTitle><DialogDescription>Il link contiene solo i nomi dei quattro profili e i loro ID fissi. Non contiene PIN, firme o dati dei fogli. Chiunque riceva il link può importare questa mappa; invialo solo a chi deve usarlo.</DialogDescription></DialogHeader>
-          {profileLink ? <div className="space-y-3"><Input aria-label="Link per configurare i profili" readOnly value={profileLink} onFocus={(event) => event.currentTarget.select()} className="min-h-11"/><Button type="button" className="min-h-11 w-full" onClick={async () => { try { await navigator.clipboard.writeText(profileLink); setProfileLinkMessage("Link copiato.") } catch { setProfileLinkMessage("Seleziona il link e copialo manualmente.") } }}>Copia link</Button></div> : <p role="alert" className="text-sm text-destructive">{profileLinkMessage}</p>}
-          {profileLinkMessage && profileLink && <p role="status" className="text-sm text-muted-foreground">{profileLinkMessage}</p>}
-          <DialogFooter><Button type="button" variant="outline" onClick={() => setProfileLinkOpen(false)}>Chiudi</Button></DialogFooter>
-        </DialogContent>
-      </Dialog>
+  return <main className="flex h-dvh flex-col bg-background">
+    <div className="mx-auto flex w-full max-w-3xl flex-wrap items-center gap-2 p-2 text-sm"><strong>Fernot · dati di prova</strong>
+      <button className="rounded border px-2 py-1" onClick={() => open(quote.id, useStore.getState().slips.find((slip) => slip.id === quote.id)?.shelfId ?? "preventivi")}>Apri preventivo</button>
+      <button className="rounded border px-2 py-1" onClick={() => open(contact.id, "clienti")}>Apri contatto</button>
+      <button className="rounded border px-2 py-1" onClick={() => open(note.id, "note")}>Apri nota</button>
     </div>
-  )
+    <div className="mx-auto min-h-0 w-full max-w-3xl flex-1 border-x border-border">
+      {ready && <SlipEditor onOpenLinked={open} focusTitleId={null} onTitleFocusHandled={() => {}} />}
+    </div>
+  </main>
 }
