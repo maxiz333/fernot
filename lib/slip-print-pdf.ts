@@ -1,5 +1,5 @@
 import type { PdfNode as Content } from "pdfmake/build/pdfmake"
-import { companyPrintLines, quoteHeaders, quoteLinePrintCells, type QuoteLine } from "./slip-quote"
+import { companyPrintLines, quoteBand, quoteHeaders, quoteLinePrintCells, type QuoteLine } from "./slip-quote"
 
 export const slipPrintLogo = "/fernot-logo-rattazzi.png"
 
@@ -62,13 +62,12 @@ function quotePage(fields: SlipPrintFields, logo: string): Content[] {
   const { title, contactName, phone, email, note, quote } = fields
   return [
     { columns: [
-      { image: logo, width: 108, fit: [108, 78] },
+      { image: logo, width: 126, fit: [126, 84] },
       { stack: companyPrintLines.map((text, i) => ({ text, fontSize: i ? 8.3 : 13, bold: !i, margin: [0, 0, 0, i === 1 ? 4 : 2] })), alignment: "right", width: "*" },
     ], columnGap: 13, margin: [0, 0, 0, 14] },
-    { canvas: [
-      { type: "polyline", points: [{ x: 0, y: 0 }, { x: 256, y: 0 }, { x: 244, y: 10 }, { x: 0, y: 10 }], closePath: true, color: "#28323a" },
-      { type: "polyline", points: [{ x: 261, y: 0 }, { x: 509, y: 0 }, { x: 509, y: 10 }, { x: 249, y: 10 }], closePath: true, color: "#ecc91c" },
-    ], margin: [0, 0, 0, 21] },
+    { canvas: quoteBand.map(({ color, points }) => ({
+      type: "polyline" as const, points: points.map(([x, y]) => ({ x, y })), closePath: true, color,
+    })), margin: [-25, 0, -25, 21] },
     { columns: [{ text: "PREVENTIVO", bold: true, fontSize: 20 }, { text: `Data: ${quote?.date ?? ""}`, alignment: "right", margin: [0, 5, 0, 0] }], margin: [0, 0, 0, 8] },
     { text: title, bold: true, fontSize: 13, margin: [0, 0, 0, 16] },
     { layout: { hLineColor: () => "#b5b9bc", vLineColor: () => "#b5b9bc", paddingLeft: () => 10, paddingRight: () => 10, paddingTop: () => 8, paddingBottom: () => 8 }, table: {

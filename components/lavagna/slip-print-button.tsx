@@ -77,7 +77,7 @@ export function SlipPrintButton(fields: SlipPrintFields) {
   ].filter(Boolean).join("\n")
 
   const start = () => {
-    if (!isAppleMobile()) { window.print(); return }
+    if (!fields.quote && !isAppleMobile()) { window.print(); return }
     setPdf(null)
     setError("")
     setJob(fields)
@@ -122,7 +122,7 @@ export function SlipPrintButton(fields: SlipPrintFields) {
       <DialogContent hiddenTitle="Stampa il foglio" className="rounded-2xl">
         <DialogHeader>
           <DialogTitle>Stampa il foglio</DialogTitle>
-          <DialogDescription>Apri il PDF o condividilo, poi scegli «Stampa» nel menu dell’iPhone.</DialogDescription>
+          <DialogDescription>Apri il PDF e scegli «Stampa» dal visualizzatore. Puoi anche condividerlo, se il dispositivo lo consente.</DialogDescription>
         </DialogHeader>
         {!pdf && !error && <p role="status" className="text-sm text-muted-foreground">Preparazione PDF…</p>}
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}

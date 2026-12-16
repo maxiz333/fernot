@@ -352,9 +352,9 @@
 
 @media print {
   .fernot-quote-brand { display: flex; justify-content: space-between; align-items: flex-start; gap: 12pt; font-size: 8pt; line-height: 1.45; text-align: right; break-after: avoid; }
-  .fernot-quote-brand img { width: 108pt; height: 78pt; object-fit: contain; object-position: left top; }
+  .fernot-quote-brand img { width: 126pt; height: 84pt; object-fit: contain; object-position: left top; }
   .fernot-quote-brand strong { font-size: 13pt; }
-  .fernot-quote-band { height: 6pt; margin: 8pt 0 20pt; border-bottom: 5pt solid #e5bf11; border-left: 45vw solid #28323a; print-color-adjust: exact; -webkit-print-color-adjust: exact; break-after: avoid; }
+  .fernot-quote-band { display: block; width: calc(100% + 50pt); height: 12pt; margin: 8pt -25pt 20pt; print-color-adjust: exact; -webkit-print-color-adjust: exact; break-after: avoid; }
   .fernot-quote-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 10pt; break-after: avoid; }
   .fernot-quote-heading strong { font-size: 20pt; }
   .fernot-quote-subtitle { font-weight: 650; margin: 4pt 0 15pt; break-after: avoid; }

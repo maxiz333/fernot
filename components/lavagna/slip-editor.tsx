@@ -5,7 +5,7 @@ import { createPortal } from "react-dom"
 import { SlipPrintButton } from "@/components/lavagna/slip-print-button"
 import { slipPrintHeading, slipPrintLogo, type SlipPrintFields } from "@/lib/slip-print-pdf"
 import { QuoteLines } from "@/components/lavagna/quote-lines"
-import { companyPrintLines, filledQuoteLines, printQuoteDate, quoteHeaders, quoteLinePrintCells, readQuoteLines } from "@/lib/slip-quote"
+import { companyPrintLines, quoteBand, quoteBandWidth, quoteBandHeight, filledQuoteLines, printQuoteDate, quoteHeaders, quoteLinePrintCells, readQuoteLines } from "@/lib/slip-quote"
 import type { CSSProperties } from "react"
 import { slipLinkPalette } from "@/lib/slip-link-colors"
 import { useStore, type Slip } from "@/lib/store"
@@ -814,7 +814,9 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
         <article className="fernot-print-sheet" aria-hidden="true">
           {printFields.quote ? <>
             <header className="fernot-quote-brand"><img src={slipPrintLogo} alt="Rattazzi" width="118" height="74" /><div>{companyPrintLines.map((line, i) => i === 0 ? <strong key={line}>{line}</strong> : <div key={line}>{line}</div>)}</div></header>
-            <div className="fernot-quote-band" />
+            <svg className="fernot-quote-band" viewBox={`0 0 ${quoteBandWidth} ${quoteBandHeight}`} preserveAspectRatio="none" aria-hidden="true">
+              {quoteBand.map(({ color, points }, index) => <polygon key={index} fill={color} points={points.map((point) => point.join(",")).join(" ")} />)}
+            </svg>
             <div className="fernot-quote-heading"><strong>PREVENTIVO</strong><span>Data: {printFields.quote.date}</span></div>
             <p className="fernot-quote-subtitle">{printFields.title}</p>
             <div className="fernot-quote-contact"><div><span><b>Nome:</b> {contactName}</span><span><b>Telefono:</b> {contactPhone}</span></div>{printFields.email && <p><b>Email:</b> {printFields.email}</p>}</div>

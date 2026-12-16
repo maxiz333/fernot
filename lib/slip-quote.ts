@@ -58,3 +58,14 @@ export function filledQuoteLines(lines: QuoteLine[]): QuoteLine[] {
   return lines.filter((line) => [line.article, line.quantity, line.unitPrice, line.totalOverride].some((value) => value.trim()))
 }
 export const printQuoteDate = (date: Date) => Number.isFinite(date.getTime()) ? new Intl.DateTimeFormat("it-IT", { timeZone: "Europe/Rome", day: "2-digit", month: "2-digit", year: "numeric" }).format(date) : ""
+
+
+// Same vector artwork for the A4 PDF and the browser print fallback.
+const quoteNavy = "#233547"
+export const quoteBandWidth = 559
+export const quoteBandHeight = 12
+export const quoteBand = [
+  { color: quoteNavy, points: [[0, 0], [278, 0], [267, 10], [0, 10]] },
+  { color: quoteNavy, points: [[282, 1], [quoteBandWidth, 1], [quoteBandWidth, 3], [280, 3]] },
+  { color: "#eac819", points: [[278, 5], [quoteBandWidth, 5], [quoteBandWidth, 10], [272, 10]] },
+]
