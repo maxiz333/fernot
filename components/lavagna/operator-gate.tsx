@@ -106,7 +106,7 @@ export function OperatorGate({ onReady }: { onReady: () => void }) {
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         <Button type="button" disabled={busy || setup.some(item => !item.name.trim())} onClick={() => void configure()} className="h-11 w-full rounded-xl">Salva i quattro profili</Button>
       </div>}
-      <p className="mt-5 rounded-xl border border-border bg-secondary/40 p-3 text-xs leading-5 text-muted-foreground">La selezione profilo attribuisce le firme sui fogli. L’accesso al database è già protetto dall’account negozio configurato su questo dispositivo.</p>
+      <p className="mt-5 rounded-xl border border-border bg-secondary/40 p-3 text-xs leading-5 text-muted-foreground">La selezione profilo attribuisce le firme sui fogli. L’accesso al database è già abilitato su questo dispositivo (link del titolare o accesso titolare).</p>
     </section>
   </main>
 }
