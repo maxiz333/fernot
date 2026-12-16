@@ -26,10 +26,17 @@ import {
 export const INVITE_LINK_PREFIX = "#fernot-invite="
 export const OWNER_EMAIL_STORAGE_KEY = "emailForSignIn"
 
-/** Owner = email-link user with a verified email. Staff = anonymous with devices/{uid}. */
+/** Pinned titolare email — must match firestore.rules ownerEmail(). */
+export const OWNER_EMAIL = "mrattazzi03@gmail.com"
+
+function emailsMatch(a: string | null | undefined, b: string): boolean {
+  return typeof a === "string" && a.trim().toLowerCase() === b.trim().toLowerCase()
+}
+
+/** Owner = verified email-link user matching OWNER_EMAIL. Staff = anonymous with devices/{uid}. */
 export function isShopOwner(user: User | null | undefined): boolean {
   if (!user || user.isAnonymous) return false
-  return Boolean(user.email && user.emailVerified)
+  return Boolean(user.emailVerified && emailsMatch(user.email, OWNER_EMAIL))
 }
 
 /** @deprecated Use isShopOwner — kept for any leftover imports during rename. */

@@ -1,10 +1,9 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // BEFORE DEPLOY: replace with the real owner email (must match the Auth user).
-    // Example: function ownerEmail() { return 'titolare@example.com'; }
+    // Pinned owner email (lowercase). Compared case-insensitively via .lower().
     function ownerEmail() {
-      return 'REPLACE_WITH_OWNER_EMAIL@example.com';
+      return 'mrattazzi03@gmail.com';
     }
 
     // Owner = the single pinned email, verified via email-link (passwordless) sign-in.
@@ -15,7 +14,8 @@ service cloud.firestore {
 
     function isOwner() {
       return isSignedIn()
-        && request.auth.token.email == ownerEmail()
+        && request.auth.token.email is string
+        && request.auth.token.email.lower() == ownerEmail()
         && request.auth.token.email_verified == true;
     }
 

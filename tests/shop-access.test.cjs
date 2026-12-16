@@ -99,18 +99,22 @@ test("invite hash rejects short tokens and bad profiles", async () => {
   })
 })
 
-test("shop owner detection uses verified email (not anonymous)", () => {
-  assert.equal(access.isShopOwner({ isAnonymous: false, email: "a@b.c", emailVerified: true }), true)
-  assert.equal(access.isShopOwner({ isAnonymous: false, email: "a@b.c", emailVerified: false }), false)
+test("shop owner detection requires pinned email (case-insensitive) + verified", () => {
+  assert.equal(access.OWNER_EMAIL, "mrattazzi03@gmail.com")
+  assert.equal(access.isShopOwner({ isAnonymous: false, email: "mrattazzi03@gmail.com", emailVerified: true }), true)
+  assert.equal(access.isShopOwner({ isAnonymous: false, email: "MrAttazzi03@Gmail.com", emailVerified: true }), true)
+  assert.equal(access.isShopOwner({ isAnonymous: false, email: "other@example.com", emailVerified: true }), false)
+  assert.equal(access.isShopOwner({ isAnonymous: false, email: "mrattazzi03@gmail.com", emailVerified: false }), false)
   assert.equal(access.isShopOwner({ isAnonymous: true, email: null, emailVerified: false }), false)
   assert.equal(access.isShopOwner(null), false)
 })
 
-test("firestore.rules pins owner to placeholder email + email_verified", () => {
+test("firestore.rules pins owner to mrattazzi03@gmail.com + email_verified", () => {
   const rules = fs.readFileSync(path.join(root, "firestore.rules"), "utf8")
-  assert.match(rules, /function ownerEmail\(\)\s*\{\s*return 'REPLACE_WITH_OWNER_EMAIL@example\.com';/)
-  assert.match(rules, /request\.auth\.token\.email == ownerEmail\(\)/)
+  assert.match(rules, /function ownerEmail\(\)\s*\{\s*return 'mrattazzi03@gmail\.com';/)
+  assert.match(rules, /request\.auth\.token\.email\.lower\(\) == ownerEmail\(\)/)
   assert.match(rules, /request\.auth\.token\.email_verified == true/)
+  assert.doesNotMatch(rules, /REPLACE_WITH_OWNER_EMAIL/)
   assert.doesNotMatch(rules, /sign_in_provider == 'password'/)
 })
 
