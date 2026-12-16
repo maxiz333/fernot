@@ -2,6 +2,7 @@
 
 import { agendaSection } from "@/lib/agenda-today"
 import { useCallback, useEffect, useState } from "react"
+import { AllCategoryButton } from "@/components/lavagna/all-category-button"
 import { SlipList } from "@/components/lavagna/slip-list"
 import { SlipEditor } from "@/components/lavagna/slip-editor"
 import { QuickActions } from "@/components/lavagna/quick-actions"
@@ -64,7 +65,13 @@ export default function LavagnaPage() {
     setDesktopSlipListVisible(true)
   }
   const shelfIcon = (icon?: string) => icon === "file-text" ? FileText : icon === "package" ? Package : icon === "users" ? Users : icon === "sticky-note" ? FileText : FolderOpen
-  const primaryShelves = shelves.filter((shelf) => ["preventivi", "ordini", "clienti", "note"].includes(shelf.id))
+  const allCount = slips.filter((slip) => (["preventivi", "ordini", "note"].includes(slip.shelfId) || slip.shelfId.startsWith("shelf-")) && !isWorkflowClosed(slip, useStore.getState().slipStatuses, useStore.getState().orderProgress)).length
+  useEffect(() => {
+    const reload = () => useStore.getState().loadCustomShelves()
+    reload()
+    window.addEventListener("storage", reload)
+    return () => window.removeEventListener("storage", reload)
+  }, [])
 
   const applyTheme = (next: "light" | "dark") => {
     setTheme(next)
@@ -122,8 +129,14 @@ export default function LavagnaPage() {
       <nav aria-label="Categorie" className="flex min-w-0 shrink-0 items-center gap-1 border-b border-border bg-card px-2 py-2 sm:gap-2 sm:px-3 lg:px-6">
         <div className="category-nav-scroll flex min-w-0 flex-1 flex-nowrap items-center gap-2 overflow-x-auto overscroll-x-contain whitespace-nowrap">
         <Button variant="ghost" size="icon" onClick={() => setDesktopSlipListVisible((prev) => !prev)} className="hidden h-9 w-9 shrink-0 hover:bg-primary/10 sm:inline-flex" aria-label="Mostra o nascondi lista fogli" aria-expanded={desktopSlipListVisible} aria-controls="fernot-slip-list-panel" title={desktopSlipListVisible ? "Nascondi lista" : "Mostra lista"}>{desktopSlipListVisible ? <PanelLeftClose className="h-4 w-4" /> : <PanelLeftOpen className="h-4 w-4" />}</Button>
-        <Button size="sm" variant={activeSidebarShelfId === null ? "default" : "outline"} onClick={() => chooseShelf(null)} className="category-nav-button h-9 shrink-0 gap-1.5 rounded-xl px-2.5 sm:gap-2 sm:px-3"><FolderOpen className="h-4 w-4" /><span>Tutti</span><span className="rounded-full border border-border bg-secondary px-1.5 text-[10px] font-semibold text-secondary-foreground">{slips.filter((slip) => ["preventivi", "ordini", "note"].includes(slip.shelfId) && !isWorkflowClosed(slip, useStore.getState().slipStatuses, useStore.getState().orderProgress)).length}</span></Button>
-        {primaryShelves.map((shelf) => { const Icon = shelfIcon(shelf.icon); const count = slips.filter((slip) => (shelf.id === "preventivi" ? slip.shelfId === "preventivi" && slip.type === "preventivo" : shelf.id === "note" ? slip.shelfId === "note" || (slip.shelfId === "preventivi" && slip.type === "vuoto") : slip.shelfId === shelf.id) && !isWorkflowClosed(slip, useStore.getState().slipStatuses, useStore.getState().orderProgress)).length; const selected = activeSidebarShelfId === shelf.id; return <Button key={shelf.id} size="sm" variant={selected ? "default" : "outline"} onClick={() => chooseShelf(shelf.id)} className="category-nav-button h-9 shrink-0 gap-1.5 rounded-xl px-2.5 sm:gap-2 sm:px-3">{shelf.id === "preventivi" || shelf.id === "note" ? <span aria-hidden="true" className="text-sm leading-none">{shelf.id === "preventivi" ? "📈" : "📝"}</span> : <Icon className="h-4 w-4" />}<span>{shelf.name}</span><span className="rounded-full border border-border bg-secondary px-1.5 text-[10px] font-semibold text-secondary-foreground">{count}</span></Button> })}
+        <AllCategoryButton selected={activeSidebarShelfId === null} count={allCount} onSelect={() => chooseShelf(null)}
+          onCreate={(name) => {
+            const id = useStore.getState().addShelf(name)
+            if (id) { useStore.getState().setSearchQuery(""); chooseShelf(id) }
+            if (id) window.requestAnimationFrame(() => document.getElementById(`fernot-tab-${id}`)?.scrollIntoView({block:"nearest",inline:"nearest"}))
+            return id
+          }} />
+        {shelves.map((shelf) => { const Icon = shelfIcon(shelf.icon); const count = slips.filter((slip) => (shelf.id === "preventivi" ? slip.shelfId === "preventivi" && slip.type === "preventivo" : shelf.id === "note" ? slip.shelfId === "note" || (slip.shelfId === "preventivi" && slip.type === "vuoto") : slip.shelfId === shelf.id) && !isWorkflowClosed(slip, useStore.getState().slipStatuses, useStore.getState().orderProgress)).length; const selected = activeSidebarShelfId === shelf.id; return <Button key={shelf.id} id={`fernot-tab-${shelf.id}`} size="sm" variant={selected ? "default" : "outline"} onClick={() => chooseShelf(shelf.id)} className="category-nav-button h-9 shrink-0 gap-1.5 rounded-xl px-2.5 sm:gap-2 sm:px-3">{shelf.id === "preventivi" || shelf.id === "note" ? <span aria-hidden="true" className="text-sm leading-none">{shelf.id === "preventivi" ? "📈" : "📝"}</span> : <Icon className="h-4 w-4" />}<span>{shelf.name}</span><span className="rounded-full border border-border bg-secondary px-1.5 text-[10px] font-semibold text-secondary-foreground">{count}</span></Button> })}
         </div>
       </nav>
 

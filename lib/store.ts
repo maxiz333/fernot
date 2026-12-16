@@ -106,7 +106,8 @@ interface StoreState {
   pendingSlipEdits: Record<string, PendingSlipEdit>
 
   // Actions
-  addShelf: (name: string, icon?: string) => void
+  loadCustomShelves: () => void
+  addShelf: (name: string, icon?: string) => string | null
   removeShelf: (id: string) => void
   renameShelf: (id: string, name: string) => void
 
@@ -163,6 +164,26 @@ const defaultShelves: Shelf[] = [
   { id: "clienti", name: "Contatti", icon: "users" },
   { id: "note", name: "Note", icon: "sticky-note" },
 ]
+
+const customShelvesKey = "fernot-custom-shelves-v1"
+const cleanShelfName = (name: string) => name.trim().replace(/\s+/gu, " ").slice(0, 40)
+const normalizedShelfName = (name: string) => cleanShelfName(name).toLocaleLowerCase("it")
+const isCustomShelfId = (id: unknown): id is string => typeof id === "string" && /^shelf-[0-9a-f-]{10,48}$/i.test(id)
+function readCustomShelves(): Shelf[] {
+  try {
+    const raw = JSON.parse(window.localStorage.getItem(customShelvesKey) ?? "[]")
+    if (!Array.isArray(raw)) return []
+    const names = new Set(["tutti", ...defaultShelves.map((shelf) => normalizedShelfName(shelf.name))])
+    const ids = new Set<string>()
+    return raw.slice(0, 80).flatMap((item) => {
+      if (!isCustomShelfId(item?.id) || ids.has(item.id) || typeof item?.name !== "string") return []
+      const name = cleanShelfName(item.name), key = normalizedShelfName(name)
+      if (!key || names.has(key)) return []
+      ids.add(item.id); names.add(key)
+      return [{ id: item.id, name, icon: "folder" }]
+    })
+  } catch { return [] }
+}
 
 const slipsCollection = collection(db, "slips")
 const slipLinksCollection = collection(db, "slipLinks")
@@ -349,25 +370,34 @@ export const useStore = create<StoreState>()((set, get) => ({
   allSlips: [],
   pendingSlipEdits: readPendingSlipEdits(),
 
+  loadCustomShelves: () => set({ shelves: [...defaultShelves, ...readCustomShelves()] }),
   addShelf: (name, icon = "folder") => {
-    const id = `shelf-${Date.now()}`
-    set((state) => ({
-      shelves: [...state.shelves, { id, name, icon }],
-    }))
+    const clean = cleanShelfName(name)
+    const key = normalizedShelfName(clean)
+    const current = readCustomShelves()
+    if (!key || key === "tutti" || current.length >= 80 || [...defaultShelves, ...current].some((shelf) => normalizedShelfName(shelf.name) === key)) return null
+    const id = `shelf-${crypto.randomUUID()}`
+    const next = [...current, { id, name: clean, icon }]
+    try { window.localStorage.setItem(customShelvesKey, JSON.stringify(next)) } catch { return null }
+    set({ shelves: [...defaultShelves, ...next] })
+    return id
   },
 
   removeShelf: (id) => {
-    set((state) => ({
-      shelves: state.shelves.filter((s) => s.id !== id),
-      slips: state.slips.filter((s) => s.shelfId !== id),
-      activeSidebarShelfId: state.activeSidebarShelfId === id ? null : state.activeSidebarShelfId,
-    }))
+    if (!isCustomShelfId(id)) return
+    const next = readCustomShelves().filter((shelf) => shelf.id !== id)
+    try { window.localStorage.setItem(customShelvesKey, JSON.stringify(next)) } catch { return }
+    set({ shelves: [...defaultShelves, ...next], activeSidebarShelfId: get().activeSidebarShelfId === id ? null : get().activeSidebarShelfId })
   },
 
   renameShelf: (id, name) => {
-    set((state) => ({
-      shelves: state.shelves.map((s) => (s.id === id ? { ...s, name } : s)),
-    }))
+    const clean = cleanShelfName(name)
+    const key = normalizedShelfName(clean)
+    const current = readCustomShelves()
+    if (!isCustomShelfId(id) || !key || key === "tutti" || [...defaultShelves, ...current].some((shelf) => shelf.id !== id && normalizedShelfName(shelf.name) === key)) return
+    const next = current.map((shelf) => shelf.id === id ? { ...shelf, name: clean } : shelf)
+    try { window.localStorage.setItem(customShelvesKey, JSON.stringify(next)) } catch { return }
+    set({ shelves: [...defaultShelves, ...next] })
   },
 
   subscribeToSlips: () => {
@@ -936,7 +966,7 @@ export const useStore = create<StoreState>()((set, get) => ({
     } else if (activeSidebarShelfId) {
       filtered = filtered.filter((s) => s.shelfId === activeSidebarShelfId)
     } else {
-      filtered = filtered.filter((s) => s.shelfId === "preventivi" || s.shelfId === "ordini" || s.shelfId === "note")
+      filtered = filtered.filter((s) => s.shelfId === "preventivi" || s.shelfId === "ordini" || s.shelfId === "note" || isCustomShelfId(s.shelfId))
     }
 
     return [...filtered].sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime())

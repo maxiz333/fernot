@@ -303,3 +303,36 @@ test("legacy rows are optional, blanks don't print, date follows Europe/Rome", (
   assert.deepEqual(filledQuoteLines([newQuoteLine("b"), priced]), [priced])
   assert.equal(printQuoteDate(new Date("2026-12-15T23:10:00Z")), "16/12/2026")
 })
+
+test("a custom category stays to the right of Note after reload without moving other sheets", () => {
+  const before = Object.getOwnPropertyDescriptor(globalThis, "window")
+  const storage = new Map();
+  Object.defineProperty(globalThis, "window", { configurable: true, value: { localStorage: {
+    getItem: (key) => storage.get(key) ?? null,
+    setItem: (key, value) => storage.set(key, value),
+  } } })
+  try {
+    const oldSlip = sheet("old", false)
+    reset({ title: "old" }, oldSlip)
+    const store = useStore.getState()
+    const newId = store.addShelf("   Ceramica  nuovi   arrivi  ")
+    assert.match(newId, /^shelf-/)
+    assert.equal(store.addShelf("CERAMICA NUOVI ARRIVI"), null)
+    assert.equal(store.addShelf("Note"), null)
+    assert.equal(store.addShelf("Tutti"), null)
+    const customSlip = {...sheet("custom", false), shelfId: newId}
+    useStore.setState({ slips: [oldSlip, customSlip], activeSidebarShelfId: null })
+    store.loadCustomShelves()
+    assert.deepEqual(useStore.getState().shelves.map((s) => s.id), ["preventivi", "ordini", "clienti", "note", newId])
+    assert.equal(useStore.getState().shelves.at(-1).name, "Ceramica nuovi arrivi")
+    assert.deepEqual(store.getFilteredSlips().map(s=>s.id).sort(), ["custom","old"])
+    store.setActiveSidebarShelf(newId)
+    assert.deepEqual(store.getFilteredSlips().map(s=>s.id), ["custom"])
+    assert.deepEqual(writes, [])
+  } finally {
+    if (before) Object.defineProperty(globalThis, "window", before)
+    else delete globalThis.window
+    useStore.getState().loadCustomShelves()
+    useStore.setState({ activeSidebarShelfId: null })
+  }
+})

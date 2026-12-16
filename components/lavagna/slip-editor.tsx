@@ -741,13 +741,13 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
                   {taskMeta?.dueDate && <Button type="button" variant="ghost" size="sm" className="w-full" onClick={() => changeCalendarDate(null)}>Rimuovi data</Button>}
                 </PopoverContent>
               </Popover>
-            </div> : <label className="grid max-w-[11rem] min-w-0 gap-1 text-xs font-semibold text-muted-foreground" htmlFor="slip-due-date">
+            </div> : activeSlip.shelfId !== "clienti" ? <label className="grid max-w-[11rem] min-w-0 gap-1 text-xs font-semibold text-muted-foreground" htmlFor="slip-due-date">
               Scadenza / promemoria
               <span className="relative block min-w-0">
                 <Input id="slip-due-date" type="date" value={taskMeta?.dueDate ?? ""} disabled={isReadOnly} onChange={(event) => { if (activeSlipId) { void setSlipDueDate(activeSlipId, event.target.value || null); queueMetaAutosave(activeSlipId) } }} className="fernot-header-date h-11 min-w-0 rounded-xl bg-secondary/40 pl-2 pr-7 text-base font-semibold"/>
                 <CalendarDays aria-hidden="true" className="pointer-events-none absolute right-2.5 top-1/2 size-3.5 -translate-y-1/2" />
               </span>
-            </label>}
+            </label> : null}
           </div>
           <div className={cn("fernot-slip-history mt-2", hasConversionDate || (activeSlip.shelfId === "ordini" && authorNames.transformer) ? "fernot-slip-history-converted" : "fernot-slip-history-created-only")} aria-label="Date e attribuzione">
             <div className="fernot-slip-history-cell">
