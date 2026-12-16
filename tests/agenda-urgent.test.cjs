@@ -7,27 +7,33 @@ const ts = require("typescript")
 const root = path.join(__dirname, "..")
 Object.defineProperty(globalThis, "navigator", { configurable: true, value: { onLine: true } })
 const realLoad = Module._load
-let documents = new Map(), writes = [], rejectWrite = false
+let documents = new Map(), writes = [], deleted = [], rejectWrite = false
+const listeners = new Map()
 const db = {
   collection: (_, name) => name,
   doc: (_, collection, id) => id,
   query: (collection, ...constraints) => ({ collection, constraints }),
+  orderBy: (field, direction) => ({ field, direction }),
   where: (field, comparison, value) => ({ field, comparison, value }),
   limit: (size) => ({ size }),
   getDocsFromServer: async (request) => {
-    if (rejectWrite) throw Error("offline")
-    const match = request.constraints.find((entry) => entry.field === "shelfId")
-    return { empty: ![...documents.values()].some((doc) => doc.shelfId === match?.value) }
+    if (rejectWrite) throw (typeof rejectWrite === "object" ? rejectWrite : Error("offline"))
+    const match = request.constraints.find((entry) => entry.field)
+    const docs = [...documents.entries()].filter(([id, doc]) => (request.collection === "slipLinks" ? id.startsWith("link-") : !id.startsWith("link-")) && doc[match?.field] === match?.value).map(([id, val]) => ({ id, ref:id, data:()=>val }))
+    return { empty: !docs.length, docs }
   },
+  onSnapshot: (query, next, error) => {const key=query.collection??query;listeners.set(key,{next,error});return ()=>listeners.delete(key)},
   serverTimestamp: () => 1,
   runTransaction: async (_, action) => {
     const mutations = []
     const result = await action({
-      get: (id) => Promise.resolve({ exists: () => documents.has(id), data: () => documents.get(id) }),
+      get: (id) => Promise.resolve({ ref:id, exists: () => documents.has(id), data: () => documents.get(id) }),
       update: (id, patch) => mutations.push([id, patch]),
+      delete: (id) => mutations.push([id, null]),
     })
-    if (rejectWrite) throw Error("offline")
+    if (rejectWrite) throw (typeof rejectWrite === "object" ? rejectWrite : Error("offline"))
     for (const [id, patch] of mutations) {
+      if (patch === null) { deleted.push(id); documents.delete(id); continue }
       writes.push(patch)
       documents.set(id, { ...documents.get(id), ...patch })
     }
@@ -387,7 +393,7 @@ test("existing local Riparazioni category becomes an alias without moving its sh
   }
 })
 
-test("projects cannot be removed while holding an active, pending or trashed sheet, or without a server check", async () => {
+test("projects cannot be removed with an active or pending sheet; trashed sheets remain recoverable", async () => {
   const priorWindow=Object.getOwnPropertyDescriptor(globalThis,"window")
   const memory=new Map()
   Object.defineProperty(globalThis,"window",{configurable:true,value:{localStorage:{getItem:key=>memory.get(key)??null,setItem:(key,val)=>memory.set(key,val)}}})
@@ -402,9 +408,10 @@ test("projects cannot be removed while holding an active, pending or trashed she
     useStore.setState({allSlips:[],slips:[],pendingSlipEdits:{pending:{fields:{shelfId:id},base:{}}}})
     assert.equal(await store.removeShelf(id),"not-empty")
     useStore.setState({pendingSlipEdits:{}})
-    documents.set("remote-trash",{shelfId:id,appMeta:{trashedAt:123}})
+    documents.set("remote-active",{shelfId:id})
     assert.equal(await store.removeShelf(id),"not-empty")
-    documents.delete("remote-trash")
+    documents.delete("remote-active")
+    documents.set("remote-trash",{shelfId:id,appMeta:{trashedAt:123}})
     rejectWrite=true
     assert.equal(await store.removeShelf(id),"unavailable")
     assert.ok(useStore.getState().shelves.some(s=>s.id===id))
@@ -413,6 +420,7 @@ test("projects cannot be removed while holding an active, pending or trashed she
     assert.equal(await store.removeShelf(id),"removed")
     assert.equal(useStore.getState().activeSidebarShelfId,null)
     assert.ok(!useStore.getState().shelves.some(s=>s.id===id))
+    assert.equal(documents.get("remote-trash").appMeta.trashedAt,123)
     assert.deepEqual(writes,[])
   } finally {
     if(priorWindow)Object.defineProperty(globalThis,"window",priorWindow)
@@ -420,4 +428,101 @@ test("projects cannot be removed while holding an active, pending or trashed she
     useStore.getState().loadCustomShelves()
     rejectWrite=false
   }
+})
+
+test("repair completion keeps the calendar date and is reversible", async () => {
+  const repair={...sheet("repair-status",true),shelfId:"riparazioni",appMeta:{dueDate:"2026-12-19"}}
+  reset({title:repair.title,shelfId:repair.shelfId,appMeta:repair.appMeta},repair)
+  useStore.setState({pendingSlipMeta:{},slipStatuses:{}})
+  const store=useStore.getState()
+  await store.setSlipStatus(repair.id,"completato")
+  assert.equal(useStore.getState().slipStatuses[repair.id],"completato")
+  assert.deepEqual(useStore.getState().slipTasks[repair.id],{dueDate:"2026-12-19",isDone:true})
+  await store.flushSlipMeta(repair.id)
+  assert.deepEqual(writes.at(-1),{updatedAt:1,"appMeta.status":"completato","appMeta.isDone":true})
+  await store.setSlipStatus(repair.id,"in_corso")
+  assert.equal(useStore.getState().slipTasks[repair.id].isDone,false)
+  assert.equal(useStore.getState().slipTasks[repair.id].dueDate,"2026-12-19")
+})
+
+test("a contact correction stays on its work sheet and leaves the linked contact alone", async () => {
+  const work={...sheet("work",false),shelfId:"preventivi",type:"preventivo"}
+  reset({title:work.title,shelfId:"preventivi",type:"preventivo"},work)
+  documents.set("customer",{shelfId:"clienti",content:"Nome: Originale"})
+  await useStore.getState().updateSlip(work.id,{contactNameOverride:"Correzione per questo foglio"})
+  assert.deepEqual(writes,[{contactNameOverride:"Correzione per questo foglio",updatedAt:1}])
+  assert.equal(documents.get("customer").content,"Nome: Originale")
+})
+
+test("a links update received first does not erase the board or mask a Firebase listener error", () => {
+  reset({title:"existing"})
+  useStore.setState({activeSlipId:"test"})
+  const stop=useStore.getState().subscribeToSlips()
+  listeners.get("slips").error({code:"permission-denied"})
+  listeners.get("slipLinks").next({docs:[]})
+  assert.equal(useStore.getState().activeSlipId,"test")
+  assert.equal(useStore.getState().slips[0].id,"test")
+  assert.match(useStore.getState().syncReadError,/Accesso ai fogli rifiutato/)
+  listeners.get("slips").next({docs:[{id:"test",data:()=>({title:"existing",shelfId:"ordini"})}]})
+  assert.equal(useStore.getState().syncReadError,null)
+  stop()
+})
+
+test("empty trash clears only confirmed items still in the bin and their links", async () => {
+  const first=sheet("gone",false),wasRestored=sheet("restored",false), notConfirmed=sheet("not-confirmed",false)
+  deleted=[]
+  documents=new Map([
+    [first.id,{shelfId:"ordini",appMeta:{trashedAt:11}}],
+    [wasRestored.id,{shelfId:"ordini",appMeta:{trashedAt:null}}],
+    [notConfirmed.id,{shelfId:"ordini",appMeta:{trashedAt:12}}],
+    ["link-gone",{leftId:first.id,rightId:wasRestored.id}],
+    ["link-keep",{leftId:notConfirmed.id,rightId:wasRestored.id}],
+  ])
+  useStore.setState({trash:[first,wasRestored,notConfirmed].map(slip=>({slip,linkedIds:[]})),allSlips:[first,wasRestored,notConfirmed]})
+  const result=await useStore.getState().emptyTrash([first.id,wasRestored.id, "not-in-confirmation"])
+  assert.deepEqual(result,{deleted:1,retained:1})
+  assert.deepEqual(deleted.sort(),["gone","link-gone"])
+  assert.ok(documents.has(wasRestored.id))
+  assert.ok(documents.has(notConfirmed.id))
+  assert.ok(documents.has("link-keep"))
+})
+
+test("temporary read and write failures recover automatically while the browser stays online", async () => {
+  reset({title:"Test", shelfId:"ordini", isUrgent:false})
+  const stop=useStore.getState().subscribeToSlips()
+  try {
+    const original=listeners.get("slips")
+    original.error({code:"unavailable"})
+    rejectWrite=Object.assign(new Error("network"),{code:"unavailable"})
+    await useStore.getState().updateSlip("test",{isUrgent:true})
+    assert.equal(documents.get("test").isUrgent,false)
+    assert.equal(useStore.getState().pendingSlipEdits.test.fields.isUrgent,true)
+    rejectWrite=false
+    await new Promise(resolve=>setTimeout(resolve,1650))
+    assert.notEqual(listeners.get("slips"), original)
+    assert.equal(documents.get("test").isUrgent,true)
+    listeners.get("slips").next({docs:[{id:"test",data:()=>documents.get("test")}]})
+    assert.equal(useStore.getState().syncReadError,null)
+    assert.deepEqual(writes,[{isUrgent:true,updatedAt:1}])
+  } finally { stop(); rejectWrite=false }
+})
+
+test("retries deduplicate and back off, and permission errors are not transient", () => {
+  const {createSyncRetry,isTemporarySyncError}=require("../lib/sync-retry.ts")
+  const jobs=new Map(), delays=[]
+  let next=0, calls=0
+  const queue=createSyncRetry((fn,ms)=>{delays.push(ms);jobs.set(++next,fn);return next},id=>jobs.delete(id))
+  const tick=()=>{const [key, fn]=jobs.entries().next().value;jobs.delete(key);fn()}
+  const job=()=>{calls++;queue.retry("edit",job)}
+  queue.start()
+  queue.retry("edit",job);queue.retry("edit",job)
+  assert.equal(jobs.size,1)
+  tick();tick()
+  assert.equal(calls,2)
+  assert.deepEqual(delays,[1500,3000,6000])
+  queue.stop()
+  assert.equal(jobs.size,0)
+  assert.equal(isTemporarySyncError({code:"firestore/unavailable"}),true)
+  assert.equal(isTemporarySyncError({code:"permission-denied"}),false)
+  assert.equal(isTemporarySyncError(new Error("concurrent_edit_conflict")),false)
 })

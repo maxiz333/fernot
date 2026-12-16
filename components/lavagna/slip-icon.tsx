@@ -2,8 +2,8 @@ import type { CSSProperties } from "react"
 import { slipLinkPalette, type SlipLinkColor } from "@/lib/slip-link-colors"
 import { cn } from "@/lib/utils"
 
-const categoryEmoji: Record<string, string> = { ordini: "📦", preventivi: "📈", note: "📝", clienti: "👥" }
-const fallbackEmoji: Record<string, string> = { package: "📦", users: "👥", folder: "📁" }
+const categoryEmoji: Record<string, string> = { ordini: "📦", preventivi: "📈", note: "📝", clienti: "👥", riparazioni: "🔧" }
+const fallbackEmoji: Record<string, string> = { package: "📦", users: "👥", folder: "📁", wrench: "🔧" }
 
 export function SlipIcon({ shelfId, shelfIcon, linkColor, className }: {
   shelfId: string

@@ -92,6 +92,10 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
     isSaving,
     lastSavedAt,
     syncError,
+    syncReadError,
+    pendingSlipEdits,
+    pendingSlipMeta,
+    pendingOrderProgress,
     addSlip,
     slipLinks,
     slipLinkCaptions,
@@ -309,18 +313,17 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
     }
   }, [])
 
-  const saveStatusText = syncError
-    ? "Errore di sincronizzazione"
-    : isSaving
-      ? "Salvataggio..."
-      : "Sincronizzato"
-
-  const saveStatusDotClass = syncError
-    ? "bg-destructive"
-    : isSaving
-      ? "bg-amber animate-pulse"
-      : "bg-success"
-  const saveStatusClass = syncError ? "border-red-300 bg-red-50 text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200" : isSaving ? "border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-100" : "border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-200"
+  const hasPendingSave = !!activeSlipId && Boolean(
+    Object.keys(pendingSlipEdits[activeSlipId]?.fields ?? {}).length
+    || pendingSlipMeta[activeSlipId]
+    || pendingOrderProgress[activeSlipId]
+  )
+  const hasSyncProblem = Boolean(syncError || syncReadError)
+  const saveStatusText = hasSyncProblem
+    ? "Sincronizzazione da verificare"
+    : isSaving ? "Salvataggio…" : hasPendingSave ? "In attesa di sincronizzazione" : "Sincronizzato"
+  const saveStatusDotClass = hasSyncProblem ? "bg-destructive" : isSaving || hasPendingSave ? "bg-amber animate-pulse" : "bg-success"
+  const saveStatusClass = hasSyncProblem ? "border-red-300 bg-red-50 text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200" : isSaving || hasPendingSave ? "border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-100" : "border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-200"
   const categoryLabel = isRepair ? "Riparazione" : activeShelf?.id === "ordini" ? "Ordine articoli" : activeShelf?.id === "clienti" ? "Contatto" : activeShelf?.id === "preventivi" ? "Preventivo" : activeShelf?.name || "Generale"
   const taskMeta = activeSlip ? slipTasks[activeSlip.id] : undefined
   const storedProgress = activeSlip ? orderProgress[activeSlip.id] ?? { requested: null, received: 0 } : { requested: null, received: 0 }
@@ -358,9 +361,14 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
   const linkedWorkContactDraft = linkedWorkContact ? draftContactInfo[linkedWorkContact.id] : undefined
   const linkedWorkContactName = linkedWorkContact ? linkedWorkContactDraft?.name || fieldValue(linkedWorkContact.content, ["Nome", "Nome e cognome"]) || linkedWorkContact.title : ""
   const linkedWorkContactPhone = linkedWorkContact ? linkedWorkContactDraft?.phone || fieldValue(linkedWorkContact.content, ["Telefono", "Cellulare", "Recapito"]) : ""
-  const contactName = linkedWorkContactName || draftContact?.name || fieldValue(activeSlip?.content ?? "", ["Nome", "Nome e cognome", "Cliente"])
+  const contactName = activeSlip?.contactNameOverride ?? (linkedWorkContactName || draftContact?.name || fieldValue(activeSlip?.content ?? "", ["Nome", "Nome e cognome", "Cliente"]))
   const contactSummaryName = canAttachContact && existingContacts.length > 1 && !linkedWorkContact ? `${existingContacts.length} contatti collegati` : contactName
-  const contactPhone = linkedWorkContactPhone || draftContact?.phone || fieldValue(activeSlip?.content ?? "", ["Telefono", "Cellulare", "Recapito"])
+  const contactPhone = activeSlip?.contactPhoneOverride ?? (linkedWorkContactPhone || draftContact?.phone || fieldValue(activeSlip?.content ?? "", ["Telefono", "Cellulare", "Recapito"]))
+  const changePracticeContact = (field: "contactNameOverride" | "contactPhoneOverride", value: string) => {
+    if (!activeSlip || !linkedWorkContact || isReadOnly) return
+    void updateSlip(activeSlip.id, { [field]: value.slice(0, field === "contactNameOverride" ? 130 : 40) }, { persist: false })
+    queueAutosave(activeSlip.id)
+  }
   const quoteLines = useMemo(() => readQuoteLines(activeSlip?.quoteLinesJson), [activeSlip?.quoteLinesJson])
   const isQuote = activeSlip?.shelfId === "preventivi"
   const isOrder = activeSlip?.shelfId === "ordini"
@@ -748,6 +756,16 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
             {(isRepair || ["preventivi", "ordini", "note"].includes(activeSlip.shelfId)) ? <div data-testid="slip-compact-controls" className="flex min-w-0 flex-nowrap items-center gap-1.5">
               {(isRepair || ["preventivi", "ordini", "note"].includes(activeSlip.shelfId)) && <Button type="button" variant="outline" aria-pressed={activeSlip.isUrgent} aria-label={activeSlip.isUrgent ? "🔥 Urgente, attivo. Disattiva" : "🔥 Urgente, disattivato. Attiva"} title={activeSlip.isUrgent ? "Disattiva urgenza" : "Segna urgente senza impostare una scadenza"} disabled={isReadOnly} onClick={() => { void updateSlip(activeSlip.id, { isUrgent: !activeSlip.isUrgent }) }} className={cn("h-11 shrink-0 justify-start gap-1 rounded-xl border-input px-2 text-xs font-semibold", activeSlip.isUrgent ? "!border-red-300 bg-red-50 text-red-800 hover:bg-red-100 dark:!border-red-900 dark:bg-red-950 dark:text-red-200 dark:hover:bg-red-900" : "border-border bg-secondary/40 text-muted-foreground hover:bg-secondary")}><Flame aria-hidden="true" className={cn("size-3.5", activeSlip.isUrgent && "fill-red-500 text-red-600 dark:fill-red-400 dark:text-red-300")}/><span>Urgente</span></Button>}
               {(activeShelf?.id === "preventivi" || activeShelf?.id === "ordini") && <label className="min-w-0 max-w-[11rem] flex-1 text-xs font-semibold text-muted-foreground"><span className="sr-only">Stato</span><span className="relative block min-w-0"><select id="slip-work-status" disabled={isReadOnly} value={slipStatuses[activeSlip.id] ?? (activeShelf.id === "preventivi" ? "bozza" : "da_ordinare")} onChange={(event) => { void setSlipStatus(activeSlip.id, event.target.value as "bozza" | "inviato" | "accettato" | "rifiutato" | "da_ordinare" | "ordinato" | "completato"); queueMetaAutosave(activeSlip.id) }} className="h-11 w-full min-w-0 appearance-none truncate rounded-xl border border-input bg-secondary/40 py-0 pl-2 pr-6 text-xs font-semibold text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50">{activeShelf.id === "preventivi" ? <><option value="bozza">Bozza</option><option value="inviato">Inviato</option><option value="accettato">Accettato</option><option value="rifiutato">Non accettato</option></> : <><option value="da_ordinare">Da ordinare</option><option value="ordinato">Ordinato</option><option value="completato">Completato</option></>}</select><ChevronDown aria-hidden="true" className="pointer-events-none absolute right-1.5 top-1/2 size-3.5 -translate-y-1/2" /></span></label>}
+              {isRepair && <select aria-label="Stato riparazione" value={slipStatuses[activeSlip.id] === "completato" ? "completato" : "in_corso"}
+                disabled={isReadOnly} className="h-11 min-w-0 flex-1 truncate rounded-xl border border-input bg-secondary/40 px-2 text-sm sm:max-w-44"
+                onChange={(event) => {
+                  const value = event.target.value === "completato" ? "completato" : "in_corso"
+                  void setSlipStatus(activeSlip.id, value)
+                  queueMetaAutosave(activeSlip.id)
+                }}>
+                <option value="in_corso">In corso</option>
+                <option value="completato">Completata</option>
+              </select>}
               <Popover key={activeSlip.id} open={calendarSlipId === activeSlip.id} onOpenChange={(open) => setCalendarSlipId(open ? activeSlip.id : null)}>
                 <PopoverTrigger asChild>
                   <button type="button" className={cn("fernot-compact-date-wrap", isReadOnly && "opacity-50")} disabled={isReadOnly} aria-label="Scadenza o promemoria" title="Scadenza / promemoria">
@@ -794,8 +812,8 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
             </button>}
             </div>
             {contactPanelOpen && <div id={`contact-fields-${activeSlip.id}`} className="grid gap-2 border-t border-border p-3 sm:grid-cols-2">
-              <label className="grid min-w-0 gap-1 text-xs font-semibold text-muted-foreground">Nome<input aria-label={isContact || isNoteSlip ? "Nome contatto" : "Nome cliente"} value={contactName} disabled={isReadOnly || (canAttachContact && (Boolean(draftContact?.contactId) || existingContacts.length > 0))} onChange={(event) => { if (draftContact) { setDraftContactField(activeSlip.id, "name", event.target.value); if (isContact) { void updateSlip(activeSlip.id, { content: replaceField(activeSlip.content, ["Nome", "Nome e cognome"], "Nome", event.target.value) }, { persist: false }); queueAutosave(activeSlip.id) } } else { void updateSlip(activeSlip.id, { content: replaceField(activeSlip.content, isContact || isNoteSlip ? ["Nome", "Nome e cognome"] : ["Nome", "Nome e cognome", "Cliente"], "Nome", event.target.value) }, { persist: false }); queueAutosave(activeSlip.id) } }} onBlur={() => { if (draftContact) { if (!isContact) void saveDraftContact(); else flushAutosave(activeSlip.id) } else flushAutosave(activeSlip.id) }} placeholder={isContact || isNoteSlip ? "Nome e cognome" : "Nome cliente"} className="h-10 min-w-0 rounded-lg border border-input bg-background px-3 text-sm font-normal text-foreground disabled:opacity-80"/></label>
-              <label className="grid min-w-0 gap-1 text-xs font-semibold text-muted-foreground">Telefono<input aria-label={isContact || isNoteSlip ? "Telefono contatto" : "Telefono cliente"} type="tel" inputMode="tel" value={contactPhone} disabled={isReadOnly || (canAttachContact && (Boolean(draftContact?.contactId) || existingContacts.length > 0))} onChange={(event) => { if (draftContact) { setDraftContactField(activeSlip.id, "phone", event.target.value); if (isContact) { void updateSlip(activeSlip.id, { content: replaceField(activeSlip.content, ["Telefono", "Cellulare", "Recapito"], "Telefono", event.target.value) }, { persist: false }); queueAutosave(activeSlip.id) } } else { void updateSlip(activeSlip.id, { content: replaceField(activeSlip.content, ["Telefono", "Cellulare", "Recapito"], "Telefono", event.target.value) }, { persist: false }); queueAutosave(activeSlip.id) } }} onBlur={() => { if (draftContact) { if (!isContact) void saveDraftContact(); else flushAutosave(activeSlip.id) } else flushAutosave(activeSlip.id) }} placeholder="Numero di telefono" className="h-10 min-w-0 rounded-lg border border-input bg-background px-3 text-sm font-normal text-foreground disabled:opacity-80"/></label>
+              <label className="grid min-w-0 gap-1 text-xs font-semibold text-muted-foreground">Nome<input aria-label={isContact || isNoteSlip ? "Nome contatto" : "Nome cliente"} value={contactName} disabled={isReadOnly || (canAttachContact && existingContacts.length > 1 && !linkedWorkContact)} onChange={(event) => { if (linkedWorkContact) { changePracticeContact("contactNameOverride", event.target.value); return } if (draftContact) { setDraftContactField(activeSlip.id, "name", event.target.value); if (isContact) { void updateSlip(activeSlip.id, { content: replaceField(activeSlip.content, ["Nome", "Nome e cognome"], "Nome", event.target.value) }, { persist: false }); queueAutosave(activeSlip.id) } } else { void updateSlip(activeSlip.id, { content: replaceField(activeSlip.content, isContact || isNoteSlip ? ["Nome", "Nome e cognome"] : ["Nome", "Nome e cognome", "Cliente"], "Nome", event.target.value) }, { persist: false }); queueAutosave(activeSlip.id) } }} onBlur={() => { if (linkedWorkContact) flushAutosave(activeSlip.id); else if (draftContact && !isContact) void saveDraftContact(); else flushAutosave(activeSlip.id) }} placeholder={isContact || isNoteSlip ? "Nome e cognome" : "Nome cliente"} className="h-10 min-w-0 rounded-lg border border-input bg-background px-3 text-sm font-normal text-foreground disabled:opacity-80"/></label>
+              <label className="grid min-w-0 gap-1 text-xs font-semibold text-muted-foreground">Telefono<input aria-label={isContact || isNoteSlip ? "Telefono contatto" : "Telefono cliente"} type="tel" inputMode="tel" value={contactPhone} disabled={isReadOnly || (canAttachContact && existingContacts.length > 1 && !linkedWorkContact)} onChange={(event) => { if (linkedWorkContact) { changePracticeContact("contactPhoneOverride", event.target.value); return } if (draftContact) { setDraftContactField(activeSlip.id, "phone", event.target.value); if (isContact) { void updateSlip(activeSlip.id, { content: replaceField(activeSlip.content, ["Telefono", "Cellulare", "Recapito"], "Telefono", event.target.value) }, { persist: false }); queueAutosave(activeSlip.id) } } else { void updateSlip(activeSlip.id, { content: replaceField(activeSlip.content, ["Telefono", "Cellulare", "Recapito"], "Telefono", event.target.value) }, { persist: false }); queueAutosave(activeSlip.id) } }} onBlur={() => { if (linkedWorkContact) flushAutosave(activeSlip.id); else if (draftContact && !isContact) void saveDraftContact(); else flushAutosave(activeSlip.id) }} placeholder="Numero di telefono" className="h-10 min-w-0 rounded-lg border border-input bg-background px-3 text-sm font-normal text-foreground disabled:opacity-80"/></label>
               {!isRepair && printEmailOpen && <label id={`contact-print-email-${activeSlip.id}`} className="grid min-w-0 gap-1 text-xs font-semibold text-muted-foreground sm:col-span-2">
                 Email per la stampa
                 <input aria-label="Email per la stampa" type="email" inputMode="email" autoComplete="off" maxLength={254}
@@ -807,7 +825,7 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
               </label>}
               {isContact && draftContact && <Button type="button" onClick={() => void saveContactSheet()} disabled={isReadOnly} className="min-h-11 sm:col-span-2">Salva contatto</Button>}
               {isContact && contactSaveMessage && <p role="status" className="text-xs text-muted-foreground sm:col-span-2">{contactSaveMessage}</p>}
-              {canAttachContact && draftContact && <p className="text-[11px] text-muted-foreground sm:col-span-2">{draftContact.contactId ? "Contatto collegato a questa scheda." : "Facoltativo: il contatto viene collegato quando nome e telefono sono completi."} {contactSaveMessage}</p>}
+              {canAttachContact && draftContact && <p className="text-[11px] text-muted-foreground sm:col-span-2">{draftContact.contactId ? "Contatto collegato. Le correzioni qui valgono solo per questa scheda." : "Facoltativo: il contatto viene collegato quando nome e telefono sono completi."} {contactSaveMessage}</p>}
             </div>}
           </section>}
           <div className="fernot-action-row mt-2">
@@ -829,23 +847,23 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
               <p className="col-span-3 px-1 text-xs font-semibold text-muted-foreground">{receiptStatus}</p>
             </div>}
           </section>}
-          {isRepair && <section aria-label="Dati della riparazione" className="fernot-paper-note mt-3 min-w-0 space-y-3 rounded-xl border border-border/80 px-3 py-3">
-            <label className="grid min-w-0 grid-cols-[7ch_minmax(0,1fr)] items-center gap-2 text-sm font-semibold">
-              <span><span aria-hidden="true">• </span>Marca</span>
+          {isRepair && <section aria-label="Dati della riparazione" className="fernot-paper-note mt-3 min-w-0 space-y-1 rounded-xl border border-border/80 px-3 py-3">
+            <label className="grid min-w-0 grid-cols-[7ch_minmax(0,1fr)] items-center gap-2 text-base font-semibold">
+              <span>Marca:</span>
               <Input value={repairBrand} readOnly={isReadOnly} maxLength={repairLimits.brand} onChange={(event) => changeRepair("repairBrand", event.target.value)}
                 onKeyDown={(event) => moveRepairFocus(event, "article")} onBlur={() => flushAutosave(activeSlip.id)}
-                className="h-11 min-w-0 text-base font-normal" placeholder="Marca del prodotto" />
+                className="h-10 min-w-0 rounded-none border-0 bg-transparent px-1 text-base font-normal shadow-none dark:bg-transparent" placeholder="Marca del prodotto" />
             </label>
-            <label className="grid min-w-0 grid-cols-[7ch_minmax(0,1fr)] items-center gap-2 text-sm font-semibold">
-              <span><span aria-hidden="true">• </span>Articolo</span>
+            <label className="grid min-w-0 grid-cols-[7ch_minmax(0,1fr)] items-center gap-2 text-base font-semibold">
+              <span>Articolo:</span>
               <Input data-repair-field="article" value={repairArticle} readOnly={isReadOnly} maxLength={repairLimits.article} onChange={(event) => changeRepair("repairArticle", event.target.value)}
                 onKeyDown={(event) => moveRepairFocus(event, "fault")} onBlur={() => flushAutosave(activeSlip.id)}
-                className="h-11 min-w-0 text-base font-normal" placeholder="Articolo o modello" />
+                className="h-10 min-w-0 rounded-none border-0 bg-transparent px-1 text-base font-normal shadow-none dark:bg-transparent" placeholder="Articolo o modello" />
             </label>
-            <label className="grid min-w-0 grid-cols-[7ch_minmax(0,1fr)] items-start gap-2 text-sm font-semibold">
-              <span className="pt-2"><span aria-hidden="true">• </span>Guasto</span>
+            <label className="grid min-w-0 grid-cols-[7ch_minmax(0,1fr)] items-start gap-2 text-base font-semibold">
+              <span className="pt-2">Guasto:</span>
               <textarea data-repair-field="fault" value={repairFault} readOnly={isReadOnly} maxLength={repairLimits.fault} onChange={(event) => changeRepair("repairFault", event.target.value)}
-                onBlur={() => flushAutosave(activeSlip.id)} className="min-h-24 w-full min-w-0 resize-y rounded-xl border border-input bg-background px-3 py-2 text-base font-normal text-foreground"
+                onBlur={() => flushAutosave(activeSlip.id)} className="min-h-20 w-full min-w-0 resize-y rounded-none border-0 bg-transparent px-1 py-2 text-base font-normal text-foreground"
                 placeholder="Descrivi il guasto" />
             </label>
           </section>}
@@ -863,7 +881,7 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
           <span>{activeSlip.content.length} caratteri</span>
           <span className={cn("inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 font-semibold", saveStatusClass)}>
             <span className={cn("h-1.5 w-1.5 rounded-full", saveStatusDotClass)} />
-            <span>{syncError ? "Errore di salvataggio" : isSaving ? "Salvataggio…" : `Salvato${lastSavedAt ? ` · ${formatDate(lastSavedAt)}` : ""}`}</span>
+            <span>{hasSyncProblem || hasPendingSave || isSaving ? saveStatusText : `Salvato${lastSavedAt ? ` · ${formatDate(lastSavedAt)}` : ""}`}</span>
           </span>
         </div>
       </div>

@@ -11,7 +11,7 @@ import {
 export function CustomCategoryTab({ id, name, selected, onSelect, children }: {
   id: string; name: string; selected: boolean; onSelect: () => void; children: ReactNode
 }) {
-  const hasSheets = useStore((state) => state.allSlips.some((slip) => slip.shelfId === id)
+  const hasSheets = useStore((state) => state.allSlips.some((slip) => slip.shelfId === id && !slip.appMeta?.trashedAt && !state.trash.some(({ slip: gone }) => gone.id === slip.id))
     || state.slips.some((slip) => slip.shelfId === id))
   const remove = useStore((state) => state.removeShelf)
   const [dialog, setDialog] = useState(false)
@@ -29,7 +29,7 @@ export function CustomCategoryTab({ id, name, selected, onSelect, children }: {
     try {
       const result = await remove(id)
       if (result === "removed") setDialog(false)
-      else if (result === "not-empty") setError("Non puoi eliminare un progetto che contiene fogli, anche se sono nel Cestino.")
+      else if (result === "not-empty") setError("Non puoi eliminare un progetto che contiene ancora fogli.")
       else setError("Non riesco a verificare se il progetto è vuoto. Controlla la connessione e riprova.")
     } finally { setBusy(false) }
   }
@@ -59,7 +59,7 @@ export function CustomCategoryTab({ id, name, selected, onSelect, children }: {
       <AlertDialogContent className="rounded-2xl sm:max-w-sm" onCloseAutoFocus={(event) => { event.preventDefault(); trigger.current?.focus() }}>
         <AlertDialogHeader>
           <AlertDialogTitle>{hasSheets ? "Progetto non eliminabile" : "Eliminare il progetto?"}</AlertDialogTitle>
-          <AlertDialogDescription>{hasSheets ? `«${name}» contiene fogli. Non verrà eliminato.` : `«${name}» verrà rimosso da questo browser solo se non contiene fogli.`}</AlertDialogDescription>
+          <AlertDialogDescription>{hasSheets ? `«${name}» contiene fogli. Non verrà eliminato.` : `«${name}» verrà rimosso da questo browser solo se non contiene fogli attivi. Il Cestino resta invariato.`}</AlertDialogDescription>
         </AlertDialogHeader>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         <AlertDialogFooter>

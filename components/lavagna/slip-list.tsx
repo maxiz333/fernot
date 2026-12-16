@@ -1,6 +1,6 @@
 "use client"
 
-import { isRepairShelf } from "@/lib/slip-repair"
+import { isRepairShelf, repairShelfId } from "@/lib/slip-repair"
 import { useEffect, useMemo, useState } from "react"
 import { useStore, isWorkflowClosed, type Slip } from "@/lib/store"
 import { SlipIcon } from "@/components/lavagna/slip-icon"
@@ -53,7 +53,7 @@ export function SlipList({ onSlipSelect }: SlipListProps) {
   const linkColors = useSlipLinkColors()
   const filteredSlips = getFilteredSlips()
   const isSearching = searchQuery.trim().length > 0
-  const workflowCategory = activeSidebarShelfId === "preventivi" || activeSidebarShelfId === "ordini" ? activeSidebarShelfId : null
+  const workflowCategory = activeSidebarShelfId === "preventivi" || activeSidebarShelfId === "ordini" || activeSidebarShelfId === repairShelfId ? activeSidebarShelfId : null
   useEffect(() => { setWorkflowFilter("in_corso"); setCreatedDateFilter("all") }, [workflowCategory])
   const visibleSlips = useMemo(() => {
     if (isSearching) return filteredSlips
@@ -72,6 +72,7 @@ export function SlipList({ onSlipSelect }: SlipListProps) {
       if (workflowFilter === "non_accettati") return results.filter((slip) => slipStatuses[slip.id] === "rifiutato")
       return results.filter((slip) => slipStatuses[slip.id] !== "accettato" && slipStatuses[slip.id] !== "rifiutato")
     }
+    if (workflowCategory === repairShelfId) return results.filter((slip) => (slipStatuses[slip.id] === "completato") === (workflowFilter === "completati"))
     results = results.filter((slip) => slip.shelfId === "ordini")
     return workflowFilter === "completati"
       ? results.filter((slip) => isWorkflowClosed(slip, slipStatuses, orderProgress))
@@ -91,11 +92,11 @@ export function SlipList({ onSlipSelect }: SlipListProps) {
   }
   const filterOptions: { id: WorkflowFilter; label: string }[] = workflowCategory === "preventivi"
     ? [{ id: "in_corso", label: "In corso" }, { id: "accettati", label: "Accettati" }, { id: "non_accettati", label: "Non accettati" }]
-    : [{ id: "in_corso", label: "In corso" }, { id: "completati", label: "Completati" }]
+    : [{ id: "in_corso", label: "In corso" }, { id: "completati", label: workflowCategory === repairShelfId ? "Completate" : "Completati" }]
   const filterTabs = workflowCategory && !isSearching ? (
     <div className="shrink-0 border-b border-border px-2 py-2 sm:px-3">
       <div className="fernot-list-filters">
-        <div role="group" aria-label={`Stato ${workflowCategory === "preventivi" ? "preventivi" : "ordini"}`} className="fernot-list-filter-options">
+        <div role="group" aria-label={`Stato ${workflowCategory === "preventivi" ? "preventivi" : workflowCategory === repairShelfId ? "riparazioni" : "ordini"}`} className="fernot-list-filter-options">
           {filterOptions.map((option) => <button key={option.id} type="button" aria-pressed={workflowFilter === option.id} onClick={() => setWorkflowFilter(option.id)} className="fernot-list-filter-button">{option.label}</button>)}
         </div>
         <DropdownMenu>
@@ -133,7 +134,7 @@ export function SlipList({ onSlipSelect }: SlipListProps) {
       {visibleSlips.map((slip: Slip, index: number) => {
         const selected = activeSlipId === slip.id
         const repair = isRepairShelf(slip.shelfId, legacyRepairShelfIds)
-        const status = getWorkflowLabel(slip.id, slip.shelfId)
+        const status = repair ? slipStatuses[slip.id] === "completato" ? "Completata" : "In corso" : getWorkflowLabel(slip.id, slip.shelfId)
         const statusStyle = slip.shelfId === "preventivi"
           ? slipStatuses[slip.id] === "rifiutato" ? "fernot-status--rejected" : slipStatuses[slip.id] === "accettato" ? "fernot-status--accepted" : "fernot-status--pending"
           : status === "Ricezione parziale" ? "fernot-status--pending" : status === "Ricevuto completo" || status === "Completato" ? "fernot-status--accepted" : "fernot-status--ordered"

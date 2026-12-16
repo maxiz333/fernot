@@ -21,12 +21,13 @@ import { Input } from "@/components/ui/input"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 
 export default function LavagnaPage() {
-  const { activeSlipId, shelves, activeSidebarShelfId, slips, slipTasks, trash, subscribeToSlips, isLoading, searchQuery, legacyRepairShelfIds } = useStore()
+  const { activeSlipId, shelves, activeSidebarShelfId, slips, slipTasks, trash, subscribeToSlips, isLoading, searchQuery, legacyRepairShelfIds, syncReadError, syncError } = useStore()
   const [panelMode, setPanelMode] = useState<"board" | "today" | "calendar" | "trash">("board")
   const [mobileView, setMobileView] = useState<"sidebar" | "list" | "editor">("list")
   const [desktopSlipListVisible, setDesktopSlipListVisible] = useState(true)
   const [theme, setTheme] = useState<"light" | "dark">("light")
   const [operatorReady, setOperatorReady] = useState(false)
+  const [syncAttempt, setSyncAttempt] = useState(0)
   const [operatorName, setOperatorName] = useState("")
   const [focusTitleId, setFocusTitleId] = useState<string | null>(null)
   const [profileLink, setProfileLink] = useState("")
@@ -94,11 +95,11 @@ export default function LavagnaPage() {
     if (!operatorReady) return
     const unsubscribe = subscribeToSlips()
     return () => unsubscribe()
-  }, [subscribeToSlips, operatorReady])
+  }, [subscribeToSlips, operatorReady, syncAttempt])
 
   useEffect(() => {
     if (!operatorReady) return
-    const retryLocalEdits = () => { Object.keys(useStore.getState().pendingSlipEdits).forEach((id) => { void useStore.getState().saveSlip(id) }); useStore.getState().retryOrderProgress(); useStore.getState().retrySlipMeta() }
+    const retryLocalEdits = () => setSyncAttempt((value) => value + 1)
     window.addEventListener("online", retryLocalEdits)
     return () => window.removeEventListener("online", retryLocalEdits)
   }, [operatorReady])
@@ -149,6 +150,9 @@ export default function LavagnaPage() {
         </div>
       </nav>
 
+      {(syncReadError || syncError) && <div role="status" className="shrink-0 border-b border-amber-500/25 bg-amber-500/10 px-3 py-1 text-xs">
+        <span>{syncReadError || syncError}</span>
+      </div>}
       {/* Main Content */}
       {panelMode !== "board" && !isSearching ? <div className="min-h-0 flex-1 overflow-hidden"><AgendaView mode={panelMode} onOpenSlip={(slip) => openSlipInShelf(slip.id, slip.shelfId)} /></div> : <div className="flex min-h-0 flex-1 overflow-hidden">
         {/* Middle Panel - Slip List */}

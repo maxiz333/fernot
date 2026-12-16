@@ -4,7 +4,6 @@ import {
   collection,
   doc,
   getDocsFromServer,
-  limit,
   where,
   onSnapshot,
   orderBy,
@@ -17,6 +16,7 @@ import {
 } from "firebase/firestore"
 import { db } from "@/lib/firebase"
 import { isRepairShelf, repairShelfId, repairLimits } from "@/lib/slip-repair"
+import { createSyncRetry, isTemporarySyncError } from "@/lib/sync-retry"
 import { getLocalOperatorId } from "@/lib/operator-local"
 
 export type SlipType = "vuoto" | "contatto" | "preventivo"
@@ -34,6 +34,8 @@ export interface Slip {
   repairBrand?: string | null
   repairArticle?: string | null
   repairFault?: string | null
+  contactNameOverride?: string | null
+  contactPhoneOverride?: string | null
   appMeta?: Record<string, unknown>
   createdByOperatorId?: string
   transformedByOperatorId?: string
@@ -66,7 +68,7 @@ export interface DraftContactInfo {
   contactId: string | null
 }
 export type SlipOrigin = "preventivo"
-export type SlipStatus = "bozza" | "inviato" | "accettato" | "rifiutato" | "da_ordinare" | "ordinato" | "completato"
+export type SlipStatus = "bozza" | "inviato" | "accettato" | "rifiutato" | "da_ordinare" | "ordinato" | "in_corso" | "completato"
 export interface OrderProgress { requested: number | null; received: number }
 export interface PendingOrderProgress { fields: Partial<OrderProgress>; base: Partial<OrderProgress>; conflict?: boolean }
 export type PendingSlipMetaFields = { status?: SlipStatus | null; dueDate?: string | null; isDone?: boolean }
@@ -81,6 +83,7 @@ export function isOrderComplete(id: string, statuses: Record<string, SlipStatus>
 export function isWorkflowClosed(slip: Slip, statuses: Record<string, SlipStatus>, progress: Record<string, OrderProgress>): boolean {
   if (slip.shelfId === "preventivi") return statuses[slip.id] === "accettato" || statuses[slip.id] === "rifiutato"
   if (slip.shelfId === "ordini") return isOrderComplete(slip.id, statuses, progress)
+  if (isRepairShelf(slip.shelfId) || isCustomShelfId(slip.shelfId)) return statuses[slip.id] === "completato"
   return false
 }
 export interface TrashedSlip { slip: Slip; linkedIds: string[]; linkCaptions?: Record<string, { self: string; peer: string }>; taskMeta?: SlipTaskMeta; status?: SlipStatus; orderProgress?: OrderProgress; draftContact?: DraftContactInfo; structuredQuantity?: string; origin?: SlipOrigin }
@@ -97,6 +100,7 @@ interface StoreState {
   isSaving: boolean
   lastSavedAt: Date | null
   syncError: string | null
+  syncReadError: string | null
   /** Demo-only, in-memory relationships; intentionally absent from Firestore documents. */
   slipLinks: Record<string, string[]>
   slipLinkCaptions: Record<string, Record<string, string>>
@@ -148,10 +152,11 @@ interface StoreState {
   undoQuoteToOrder: (id: string) => Promise<QuoteUndoResult>
   clearQuoteUndo: (id: string) => void
   restoreSlip: (id: string) => Promise<void>
+  emptyTrash: (ids: string[]) => Promise<{ deleted: number; retained: number }>
   removeSlip: (id: string) => Promise<void>
   updateSlip: (
     id: string,
-    updates: Partial<Pick<Slip, "title" | "content" | "isUrgent" | "shelfId" | "type" | "quoteLinesJson" | "repairBrand" | "repairArticle" | "repairFault">>,
+    updates: Partial<Pick<Slip, "title" | "content" | "isUrgent" | "shelfId" | "type" | "quoteLinesJson" | "repairBrand" | "repairArticle" | "repairFault" | "contactNameOverride" | "contactPhoneOverride">>,
     options?: { persist?: boolean }
   ) => Promise<void>
   saveSlip: (id: string) => Promise<void>
@@ -207,7 +212,7 @@ const slipLinksCollection = collection(db, "slipLinks")
 const encodeDocPart = (id: string) => encodeURIComponent(id).replace(/[!'()*]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`)
 const linkDocId = (left: string, right: string) => [left, right].sort().map(encodeDocPart).join("!")
 const metaFromData = (data: Record<string, unknown>) => (data.appMeta && typeof data.appMeta === "object" ? data.appMeta as Record<string, unknown> : {})
-const persistedSlipFields = ["title", "content", "shelfId", "type", "isUrgent", "quoteLinesJson", "repairBrand", "repairArticle", "repairFault"] as const
+const persistedSlipFields = ["title", "content", "shelfId", "type", "isUrgent", "quoteLinesJson", "repairBrand", "repairArticle", "repairFault", "contactNameOverride", "contactPhoneOverride"] as const
 type PersistedSlipField = typeof persistedSlipFields[number]
 type EditableSlipFields = Partial<Pick<Slip, PersistedSlipField>>
 // Compare legacy sheets using the same defaults shown by the live subscription.
@@ -221,6 +226,8 @@ const readEditableSlipFields = (data: Record<string, unknown>): Pick<Slip, Persi
   repairBrand: typeof data.repairBrand === "string" ? data.repairBrand.slice(0, repairLimits.brand) : null,
   repairArticle: typeof data.repairArticle === "string" ? data.repairArticle.slice(0, repairLimits.article) : null,
   repairFault: typeof data.repairFault === "string" ? data.repairFault.slice(0, repairLimits.fault) : null,
+  contactNameOverride: typeof data.contactNameOverride === "string" ? data.contactNameOverride.slice(0, 130) : null,
+  contactPhoneOverride: typeof data.contactPhoneOverride === "string" ? data.contactPhoneOverride.slice(0, 40) : null,
 })
 
 interface PendingSlipEdit { fields: EditableSlipFields; base: EditableSlipFields; saved?: EditableSlipFields }
@@ -364,6 +371,8 @@ const toDate = (value: unknown): Date => {
   return new Date()
 }
 
+const autoRetry = createSyncRetry()
+
 export const useStore = create<StoreState>()((set, get) => ({
   shelves: defaultShelves,
   legacyRepairShelfIds: [],
@@ -376,6 +385,7 @@ export const useStore = create<StoreState>()((set, get) => ({
   isSaving: false,
   lastSavedAt: null,
   syncError: null,
+  syncReadError: null,
   slipLinks: {},
   slipLinkCaptions: {},
   slipTasks: {},
@@ -406,14 +416,14 @@ export const useStore = create<StoreState>()((set, get) => ({
 
   removeShelf: async (id) => {
     if (!isCustomShelfId(id) || !get().shelves.some((shelf) => shelf.id === id)) return "unavailable"
-    const containsSheets = () => get().allSlips.some((slip) => slip.shelfId === id)
+    const containsSheets = () => get().allSlips.some((slip) => slip.shelfId === id && !slip.appMeta?.trashedAt && !get().trash.some(({ slip: gone }) => gone.id === slip.id))
       || get().slips.some((slip) => slip.shelfId === id)
       || Object.values(get().pendingSlipEdits).some((entry) => entry.fields.shelfId === id)
     if (containsSheets()) return "not-empty"
     try {
       // Read directly from the server so an empty local cache is never enough to delete.
-      const existing = await getDocsFromServer(query(slipsCollection, where("shelfId", "==", id), limit(1)))
-      if (!existing.empty || containsSheets()) return "not-empty"
+      const existing = await getDocsFromServer(query(slipsCollection, where("shelfId", "==", id)))
+      if (existing.docs.some((entry) => !metaFromData(entry.data()).trashedAt) || containsSheets()) return "not-empty"
       const next = readCustomShelves().filter((shelf) => shelf.id !== id)
       window.localStorage.setItem(customShelvesKey, JSON.stringify(next))
       set({ ...shelfConfiguration(next), activeSidebarShelfId: get().activeSidebarShelfId === id ? null : get().activeSidebarShelfId })
@@ -432,7 +442,8 @@ export const useStore = create<StoreState>()((set, get) => ({
   },
 
   subscribeToSlips: () => {
-    set({ isLoading: true, syncError: null })
+    autoRetry.start()
+    set({ isLoading: !get().allSlips.length, syncReadError: null })
     const slipsQuery = query(slipsCollection, orderBy("updatedAt", "desc"))
     let slipRows: Slip[] = []
     const startupPendingSlipEdits = new Set(Object.keys(get().pendingSlipEdits))
@@ -440,7 +451,11 @@ export const useStore = create<StoreState>()((set, get) => ({
     let hasReceivedSlipSnapshot = false
     let didRetryStartupQueues = false
     let linkRows: Array<{ id: string; leftId: string; rightId: string; leftCaption?: string; rightCaption?: string }> = []
+    const readIssues: { slips?: string; links?: string } = {}
+    const showReadIssues = () => set({ syncReadError: readIssues.slips ?? readIssues.links ?? null })
     const publish = () => {
+      // The links listener can respond first. Do not clear the board before receiving its slips.
+      if (!hasReceivedSlipSnapshot) return
       // Keep unsaved local edits visible; retire them only when the server echoes the exact value.
       const pendingSlipEdits = { ...get().pendingSlipEdits }
       for (const slip of slipRows) {
@@ -521,10 +536,15 @@ export const useStore = create<StoreState>()((set, get) => ({
         get().retryOrderProgress()
       }
     }
-    const unsubscribeSlips = onSnapshot(
+    let unsubscribeSlips: Unsubscribe = () => {}
+    let unsubscribeLinks: Unsubscribe = () => {}
+    const listenSlips = () => { unsubscribeSlips(); unsubscribeSlips = onSnapshot(
       slipsQuery,
       (snapshot) => {
+        autoRetry.clear("read:slips")
         hasReceivedSlipSnapshot = true
+        delete readIssues.slips
+        showReadIssues()
         slipRows = snapshot.docs.map((item) => {
           const data = item.data() as Partial<Slip> & { appMeta?: Record<string, unknown> }
           return {
@@ -539,18 +559,29 @@ export const useStore = create<StoreState>()((set, get) => ({
         })
         publish()
       },
-      () => {
-        set({
-          isLoading: false,
-          syncError: "Errore di sincronizzazione con Firestore.",
-        })
+      (error) => {
+        readIssues.slips = error.code === "permission-denied"
+          ? "Accesso ai fogli rifiutato dal database."
+          : error.code === "unavailable"
+            ? "Connessione al database non disponibile."
+            : "Non riesco ad aggiornare i fogli dal database."
+        set({ isLoading: false })
+        showReadIssues()
+        if (isTemporarySyncError(error)) autoRetry.retry("read:slips", listenSlips)
       }
-    )
-    const unsubscribeLinks = onSnapshot(slipLinksCollection, (snapshot) => {
+    ) }
+    const listenLinks = () => { unsubscribeLinks(); unsubscribeLinks = onSnapshot(slipLinksCollection, (snapshot) => {
+      autoRetry.clear("read:links")
+      delete readIssues.links
+      showReadIssues()
       linkRows = snapshot.docs.map((item) => ({ id: item.id, ...(item.data() as { leftId: string; rightId: string; leftCaption?: string; rightCaption?: string }) }))
       publish()
-    }, () => set({ syncError: "Errore di sincronizzazione dei collegamenti." }))
-    return () => { unsubscribeSlips(); unsubscribeLinks() }
+    }, (error) => {
+      readIssues.links = "Non riesco ad aggiornare i collegamenti."; showReadIssues()
+      if (isTemporarySyncError(error)) autoRetry.retry("read:links", listenLinks)
+    }) }
+    listenSlips(); listenLinks()
+    return () => { autoRetry.stop(); unsubscribeSlips(); unsubscribeLinks() }
   },
 
   addSlip: async (input, options) => {
@@ -706,8 +737,11 @@ export const useStore = create<StoreState>()((set, get) => ({
           return { pendingSlipMeta }
         })
       })
+      autoRetry.clear(`meta:${id}`)
       set({ lastSavedAt: new Date(), syncError: null })
     } catch (error) {
+      if (isTemporarySyncError(error)) autoRetry.retry(`meta:${id}`, () => { void get().flushSlipMeta(id) })
+      else autoRetry.clear(`meta:${id}`)
       if (error instanceof Error && error.message === "slip_meta_conflict") {
         set((state) => { const current = state.pendingSlipMeta[id]; if (!current) return {}; const pendingSlipMeta = { ...state.pendingSlipMeta, [id]: { ...current, conflict: true } }; persistPendingSlipMeta(pendingSlipMeta); return { pendingSlipMeta, syncError: "Lo stato o la scadenza è cambiato su un altro dispositivo. La modifica locale è conservata per il controllo." } })
       } else set({ syncError: "Errore durante il salvataggio. La modifica è conservata su questo dispositivo." })
@@ -724,7 +758,10 @@ export const useStore = create<StoreState>()((set, get) => ({
     try { await persistTrackedMeta(id, { isDone: !(current?.isDone ?? false) }, set) } catch { set({ syncError: "Impossibile aggiornare l'attività." }) }
   },
 
-  setSlipStatus: async (id, status) => { get().queueSlipMeta(id, { status }) },
+  setSlipStatus: async (id, status) => {
+    const slip = get().allSlips.find((item) => item.id === id)
+    get().queueSlipMeta(id, { status, ...(isRepairShelf(slip?.shelfId, get().legacyRepairShelfIds) ? { isDone: status === "completato" } : {}) })
+  },
 
   ensureDraftContact: (id) => set((state) => {
     if (state.draftContactInfo[id]) return {}
@@ -798,8 +835,11 @@ export const useStore = create<StoreState>()((set, get) => ({
           })
         }
       })
+      autoRetry.clear(`progress:${id}`)
       set({ lastSavedAt: new Date(), syncError: null })
     } catch (error) {
+      if (isTemporarySyncError(error)) autoRetry.retry(`progress:${id}`, () => { const pending = get().pendingOrderProgress[id]; if (pending && !pending.conflict) void get().setOrderProgress(id, pending.fields) })
+      else autoRetry.clear(`progress:${id}`)
       if (error instanceof Error && error.message === "order_progress_conflict") {
         set((state) => { const current = state.pendingOrderProgress[id]; if (!current) return { syncError: "La quantità è stata modificata altrove." }; const pendingOrderProgress = { ...state.pendingOrderProgress, [id]: { ...current, conflict: true } }; persistPendingOrderProgress(pendingOrderProgress); return { pendingOrderProgress, syncError: "La quantità è stata modificata su un altro dispositivo. La modifica locale è conservata per il controllo." } })
       } else set({ syncError: "Errore durante il salvataggio della ricezione. La quantità è conservata su questo dispositivo." })
@@ -821,7 +861,13 @@ export const useStore = create<StoreState>()((set, get) => ({
         tx.update(ref, { "appMeta.trashedAt": Timestamp.now(), updatedAt: serverTimestamp() })
       })
       const slip = get().slips.find((item) => item.id === id)
-      if (slip) set((state) => ({ slips: state.slips.filter((item) => item.id !== id), activeSlipId: state.activeSlipId === id ? null : state.activeSlipId, trash: [{ slip, linkedIds: state.slipLinks[id] ?? [] }, ...state.trash.filter((entry) => entry.slip.id !== id)], syncError: null }))
+      if (slip) {
+        const trashed = { ...slip, appMeta: { ...(slip.appMeta ?? {}), trashedAt: Timestamp.now() } }
+        set((state) => ({ slips: state.slips.filter((item) => item.id !== id),
+          allSlips: state.allSlips.map((item) => item.id === id ? trashed : item),
+          activeSlipId: state.activeSlipId === id ? null : state.activeSlipId,
+          trash: [{ slip: trashed, linkedIds: state.slipLinks[id] ?? [] }, ...state.trash.filter((entry) => entry.slip.id !== id)], syncError: null }))
+      }
     } catch { set({ syncError: "Impossibile spostare il foglio nel cestino." }) }
   },
 
@@ -835,6 +881,41 @@ export const useStore = create<StoreState>()((set, get) => ({
       const entry = get().trash.find((item) => item.slip.id === id)
       if (entry) set((state) => ({ slips: [entry.slip, ...state.slips.filter((slip) => slip.id !== id)], allSlips: state.allSlips.map((slip) => slip.id === id ? { ...slip, appMeta: { ...(slip.appMeta ?? {}), trashedAt: null } } : slip), trash: state.trash.filter((item) => item.slip.id !== id), syncError: null }))
     } catch { set({ syncError: "Impossibile ripristinare il foglio." }) }
+  },
+
+  emptyTrash: async (confirmedIds) => {
+    const allowed = new Set(get().trash.map(({ slip }) => slip.id))
+    const ids = [...new Set(confirmedIds)].filter((id) => allowed.has(id))
+    const deletedIds = new Set<string>()
+    for (const id of ids) {
+      try {
+        const [left, right] = await Promise.all([
+          getDocsFromServer(query(slipLinksCollection, where("leftId", "==", id))),
+          getDocsFromServer(query(slipLinksCollection, where("rightId", "==", id))),
+        ])
+        const linkRefs = [...new Map([...left.docs, ...right.docs].map((snap) => [snap.id, snap.ref])).values()]
+        if (linkRefs.length > 450) continue
+        let deleted = false
+        await runSerializedSave(id, async () => { deleted = await runTransaction(db, async (tx) => {
+          const ref = doc(db, "slips", id)
+          const slip = await tx.get(ref)
+          if (!slip.exists() || !metaFromData(slip.data()).trashedAt) return false
+          const links = await Promise.all(linkRefs.map((link) => tx.get(link)))
+          tx.delete(ref)
+          for (const link of links) {
+            if (link.exists() && (link.data().leftId === id || link.data().rightId === id)) tx.delete(link.ref)
+          }
+          return true
+        }) })
+        if (deleted) deletedIds.add(id)
+      } catch { /* Leave this sheet unchanged; the caller shows the exact partial result. */ }
+    }
+    if (deletedIds.size) set((state) => ({
+      lastSavedAt: new Date(),
+      trash: state.trash.filter(({ slip }) => !deletedIds.has(slip.id)),
+      allSlips: state.allSlips.filter((slip) => !deletedIds.has(slip.id)),
+    }))
+    return { deleted: deletedIds.size, retained: ids.length - deletedIds.size }
   },
 
   updateSlip: async (id, updates, options) => {
@@ -877,7 +958,7 @@ export const useStore = create<StoreState>()((set, get) => ({
         let committed: EditableSlipFields = {}
         await runTransaction(db, async (tx) => {
           const ref = doc(db, "slips", id), snap = await tx.get(ref)
-          if (!snap.exists()) throw new Error("slip_missing")
+          if (!snap.exists() || metaFromData(snap.data()).trashedAt) throw new Error("slip_missing")
           const remote = readEditableSlipFields(snap.data())
           for (const key of Object.keys(captured) as PersistedSlipField[]) {
             const remoteValue = remote[key]
@@ -901,8 +982,11 @@ export const useStore = create<StoreState>()((set, get) => ({
           return { allSlips: state.allSlips.map((item) => item.id === id ? { ...item, ...committed, updatedAt: Object.keys(committed).length ? new Date() : item.updatedAt } : item), pendingSlipEdits }
         })
       })
+      autoRetry.clear(`edit:${id}`)
       set({ lastSavedAt: new Date(), syncError: null })
     } catch (error) {
+      if (isTemporarySyncError(error)) autoRetry.retry(`edit:${id}`, () => { void get().saveSlip(id) })
+      else autoRetry.clear(`edit:${id}`)
       set({ syncError: error instanceof Error && error.message === "concurrent_edit_conflict" ? "Il foglio è stato modificato da un altro dispositivo. Le tue modifiche sono conservate qui; ricarica prima di riprovare." : "Errore durante l'autosalvataggio. Le modifiche sono conservate su questo dispositivo." })
     } finally {
       endSaving(set)
@@ -988,7 +1072,7 @@ export const useStore = create<StoreState>()((set, get) => ({
     if (queryText) {
       const normalizedPhoneQuery = queryText.replace(/\D/g, "")
       filtered = filtered.filter(
-        (s) => s.title.toLocaleLowerCase("it").includes(queryText) || s.content.toLocaleLowerCase("it").includes(queryText) || [s.repairBrand, s.repairArticle, s.repairFault].some((value) => value?.toLocaleLowerCase("it").includes(queryText)) || (normalizedPhoneQuery.length >= 3 && s.content.replace(/\D/g, "").includes(normalizedPhoneQuery))
+        (s) => s.title.toLocaleLowerCase("it").includes(queryText) || s.content.toLocaleLowerCase("it").includes(queryText) || [s.repairBrand, s.repairArticle, s.repairFault].some((value) => value?.toLocaleLowerCase("it").includes(queryText)) || s.contactNameOverride?.toLocaleLowerCase("it").includes(queryText) || (normalizedPhoneQuery.length >= 3 && (s.content.replace(/\D/g, "").includes(normalizedPhoneQuery) || s.contactPhoneOverride?.replace(/\D/g, "").includes(normalizedPhoneQuery)))
       )
     } else if (activeSidebarShelfId === "preventivi") {
       filtered = filtered.filter((s) => s.shelfId === "preventivi" && s.type === "preventivo")

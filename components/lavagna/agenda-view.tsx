@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react"
 import { ChevronLeft, ChevronRight, CalendarDays, Check, RotateCcw, AlertTriangle, Trash2, Flame, CircleCheck, ListTodo } from "lucide-react"
+import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
 import { groupAgendaToday } from "@/lib/agenda-today"
 import { SlipIcon } from "@/components/lavagna/slip-icon"
@@ -15,11 +16,23 @@ const parseKey = (key: string) => { const [y, m, d] = key.split("-").map(Number)
 const labels: Record<string, string> = { preventivi: "Preventivo", clienti: "Contatto", ordini: "Ordine articoli" }
 
 export function AgendaView({ mode, onOpenSlip }: { mode: Mode; onOpenSlip: (slip: Slip) => void }) {
-  const { slips, shelves, slipTasks, toggleSlipDone, trash, restoreSlip } = useStore()
+  const { slips, shelves, slipTasks, toggleSlipDone, trash, restoreSlip, emptyTrash } = useStore()
   const linkColors = useSlipLinkColors()
   const today = dateKey(new Date())
   const [month, setMonth] = useState(() => { const now = new Date(); return new Date(now.getFullYear(), now.getMonth(), 1) })
   const [selectedDate, setSelectedDate] = useState(today)
+  const [trashConfirmation, setTrashConfirmation] = useState<string[] | null>(null)
+  const [trashBusy, setTrashBusy] = useState(false)
+  const [trashResult, setTrashResult] = useState("")
+  const confirmEmptyTrash = async () => {
+    if (!trashConfirmation?.length || trashBusy) return
+    setTrashBusy(true)
+    try {
+      const result = await emptyTrash(trashConfirmation)
+      setTrashResult(result.retained ? `${result.deleted} eliminati; ${result.retained} non eliminati. I fogli rimasti nel Cestino sono ancora recuperabili.` : `${result.deleted} fogli eliminati definitivamente.`)
+    } catch { setTrashResult("Impossibile svuotare il Cestino. Riprova quando la connessione è disponibile.") }
+    finally { setTrashConfirmation(null); setTrashBusy(false) }
+  }
   const dayTasks = (key: string) => slips.filter((slip) => slipTasks[slip.id]?.dueDate === key)
   const sections = useMemo(() => groupAgendaToday(slips, slipTasks, today), [slips, slipTasks, today])
 
@@ -30,7 +43,18 @@ export function AgendaView({ mode, onOpenSlip }: { mode: Mode; onOpenSlip: (slip
     return [...Array(mondayOffset).fill(null), ...Array.from({ length: total }, (_, i) => i + 1)] as (number | null)[]
   }, [month])
 
-  if (mode === "trash") return <div className="h-full overflow-y-auto bg-background p-4 sm:p-6"><div className="mx-auto max-w-3xl space-y-5"><header><div className="flex items-center gap-2 text-primary"><Trash2 className="h-5 w-5" /><span className="text-sm font-semibold">Cestino · {trash.length}</span></div><h1 className="mt-1 text-2xl font-bold text-foreground">Fogli da ripristinare</h1><p className="mt-1 text-sm text-muted-foreground">I fogli rimangono qui finché non li ripristini. I collegamenti tornano quando anche le schede collegate sono presenti.</p></header>{trash.length ? <div className="space-y-2">{trash.map(({ slip }) => <div key={slip.id} className="flex items-center gap-2 rounded-xl border border-border bg-card p-3"><button className="min-w-0 flex-1 text-left" onClick={() => { restoreSlip(slip.id); onOpenSlip(slip) }} aria-label={`Ripristina e apri ${slip.title}`}><span className="block text-[11px] font-semibold text-primary">{label(slip)}</span><span className="block truncate text-sm font-medium">{slip.title}</span></button><Button className="min-h-10 shrink-0 gap-1 rounded-xl" variant="secondary" onClick={() => restoreSlip(slip.id)}><RotateCcw className="h-4 w-4" />Ripristina</Button></div>)}</div> : <p className="rounded-xl border border-dashed border-border p-5 text-sm text-muted-foreground">Il cestino è vuoto.</p>}</div></div>
+  if (mode === "trash") return <div className="h-full overflow-y-auto bg-background p-4 sm:p-6"><div className="mx-auto max-w-3xl space-y-5"><header><div className="flex items-center gap-2 text-primary"><Trash2 className="h-5 w-5" /><span className="text-sm font-semibold">Cestino · {trash.length}</span></div><h1 className="mt-1 text-2xl font-bold text-foreground">Fogli da ripristinare</h1><p className="mt-1 text-sm text-muted-foreground">Puoi ripristinare i fogli oppure svuotare il Cestino. I collegamenti tornano quando anche le schede collegate sono presenti.</p>
+  {trash.length > 0 && <Button variant="outline" type="button" className="mt-3 min-h-11 gap-2 text-destructive" onClick={() => {setTrashResult("");setTrashConfirmation(trash.map(({ slip }) => slip.id))}}><Trash2 className="h-4 w-4" aria-hidden="true"/>Svuota cestino</Button>}
+  {trashResult && <p role="status" className="mt-2 text-sm text-muted-foreground">{trashResult}</p>}
+  </header>
+  <AlertDialog open={trashConfirmation !== null} onOpenChange={(open) => {if (!open && !trashBusy) setTrashConfirmation(null)}}>
+    <AlertDialogContent className="rounded-2xl">
+      <AlertDialogHeader><AlertDialogTitle>Svuotare il Cestino?</AlertDialogTitle>
+      <AlertDialogDescription>Eliminerai definitivamente {trashConfirmation?.length ?? 0} fogli. Non potrai ripristinarli.</AlertDialogDescription></AlertDialogHeader>
+      <AlertDialogFooter><AlertDialogCancel disabled={trashBusy}>Annulla</AlertDialogCancel>
+      <Button variant="destructive" type="button" disabled={trashBusy} onClick={() => void confirmEmptyTrash()}>{trashBusy ? "Eliminazione…" : "Elimina definitivamente"}</Button></AlertDialogFooter>
+    </AlertDialogContent>
+  </AlertDialog>{trash.length ? <div className="space-y-2">{trash.map(({ slip }) => <div key={slip.id} className="flex items-center gap-2 rounded-xl border border-border bg-card p-3"><button className="min-w-0 flex-1 text-left" onClick={() => { restoreSlip(slip.id); onOpenSlip(slip) }} aria-label={`Ripristina e apri ${slip.title}`}><span className="block text-[11px] font-semibold text-primary">{label(slip)}</span><span className="block truncate text-sm font-medium">{slip.title}</span></button><Button className="min-h-10 shrink-0 gap-1 rounded-xl" variant="secondary" onClick={() => restoreSlip(slip.id)}><RotateCcw className="h-4 w-4" />Ripristina</Button></div>)}</div> : <p className="rounded-xl border border-dashed border-border p-5 text-sm text-muted-foreground">Il cestino è vuoto.</p>}</div></div>
 
   function label(slip: Slip) { return labels[slip.shelfId] ?? shelves.find((shelf) => shelf.id === slip.shelfId)?.name ?? "Foglio" }
   const dateText = (key: string) => new Intl.DateTimeFormat("it-IT", { weekday: "long", day: "numeric", month: "long" }).format(parseKey(key))
