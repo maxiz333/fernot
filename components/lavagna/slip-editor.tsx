@@ -122,6 +122,9 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
   const [linkSearch, setLinkSearch] = useState("")
   const [organizeOpen, setOrganizeOpen] = useState(false)
   const [contactPanelOpen, setContactPanelOpen] = useState(false)
+  const [printEmailOpen, setPrintEmailOpen] = useState(false)
+  // A print-only draft: deliberately never passed into store, browser storage or Firebase.
+  const [printEmail, setPrintEmail] = useState<{ slipId: string; value: string } | null>(null)
   const [selectedLinkIds, setSelectedLinkIds] = useState<string[]>([])
   const [linkSelectionError, setLinkSelectionError] = useState<string | null>(null)
   const [relatedBusy, setRelatedBusy] = useState(false)
@@ -402,6 +405,8 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
       || currentSlip?.shelfId === "clienti" && currentSlip.title === "Nuovo Contatto"
       || currentSlip?.shelfId === "preventivi" && currentDraft && !currentDraft.contactId && !currentDraft.name && !currentDraft.phone
     ))
+    setPrintEmailOpen(false)
+    setPrintEmail(null)
     setOrganizeOpen(false)
     setLinkDialogOpen(false)
     setSelectedLinkIds([])
@@ -691,6 +696,7 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
     title: activeSlip.title.trim() || titleDefault || "Foglio",
     note: activeSlip.content,
     contactName, phone: contactPhone, lines: filledQuoteLines(quoteLines),
+    email: printEmail?.slipId === activeSlip.id ? printEmail.value.trim() : undefined,
     ...(isQuote ? { quote: { date: printQuoteDate(activeSlip.createdAt), lines: filledQuoteLines(quoteLines) } } : {}),
   }
   return (
@@ -761,10 +767,26 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
               {contactSummaryName && <span className="min-w-0 truncate text-xs font-medium text-muted-foreground">· {contactSummaryName}</span>}
               {contactPanelOpen ? <ChevronUp className="ml-auto h-4 w-4 shrink-0"/> : <ChevronDown className="ml-auto h-4 w-4 shrink-0"/>}
             </button>
+            <button type="button"
+              aria-expanded={contactPanelOpen && printEmailOpen}
+              aria-controls={contactPanelOpen && printEmailOpen ? `contact-print-email-${activeSlip.id}` : undefined}
+              onClick={() => { setPrintEmailOpen(!contactPanelOpen || !printEmailOpen); setContactPanelOpen(true) }}
+              className="mr-2 min-h-10 shrink-0 rounded-lg px-2 text-xs font-semibold text-primary hover:bg-secondary">
+              Email
+            </button>
             </div>
             {contactPanelOpen && <div id={`contact-fields-${activeSlip.id}`} className="grid gap-2 border-t border-border p-3 sm:grid-cols-2">
               <label className="grid min-w-0 gap-1 text-xs font-semibold text-muted-foreground">Nome<input aria-label={isContact || isNoteSlip ? "Nome contatto" : "Nome cliente"} value={contactName} disabled={isReadOnly || (canAttachContact && (Boolean(draftContact?.contactId) || existingContacts.length > 0))} onChange={(event) => { if (draftContact) { setDraftContactField(activeSlip.id, "name", event.target.value); if (isContact) { void updateSlip(activeSlip.id, { content: replaceField(activeSlip.content, ["Nome", "Nome e cognome"], "Nome", event.target.value) }, { persist: false }); queueAutosave(activeSlip.id) } } else { void updateSlip(activeSlip.id, { content: replaceField(activeSlip.content, isContact || isNoteSlip ? ["Nome", "Nome e cognome"] : ["Nome", "Nome e cognome", "Cliente"], "Nome", event.target.value) }, { persist: false }); queueAutosave(activeSlip.id) } }} onBlur={() => { if (draftContact) { if (!isContact) void saveDraftContact(); else flushAutosave(activeSlip.id) } else flushAutosave(activeSlip.id) }} placeholder={isContact || isNoteSlip ? "Nome e cognome" : "Nome cliente"} className="h-10 min-w-0 rounded-lg border border-input bg-background px-3 text-sm font-normal text-foreground disabled:opacity-80"/></label>
               <label className="grid min-w-0 gap-1 text-xs font-semibold text-muted-foreground">Telefono<input aria-label={isContact || isNoteSlip ? "Telefono contatto" : "Telefono cliente"} type="tel" inputMode="tel" value={contactPhone} disabled={isReadOnly || (canAttachContact && (Boolean(draftContact?.contactId) || existingContacts.length > 0))} onChange={(event) => { if (draftContact) { setDraftContactField(activeSlip.id, "phone", event.target.value); if (isContact) { void updateSlip(activeSlip.id, { content: replaceField(activeSlip.content, ["Telefono", "Cellulare", "Recapito"], "Telefono", event.target.value) }, { persist: false }); queueAutosave(activeSlip.id) } } else { void updateSlip(activeSlip.id, { content: replaceField(activeSlip.content, ["Telefono", "Cellulare", "Recapito"], "Telefono", event.target.value) }, { persist: false }); queueAutosave(activeSlip.id) } }} onBlur={() => { if (draftContact) { if (!isContact) void saveDraftContact(); else flushAutosave(activeSlip.id) } else flushAutosave(activeSlip.id) }} placeholder="Numero di telefono" className="h-10 min-w-0 rounded-lg border border-input bg-background px-3 text-sm font-normal text-foreground disabled:opacity-80"/></label>
+              {printEmailOpen && <label id={`contact-print-email-${activeSlip.id}`} className="grid min-w-0 gap-1 text-xs font-semibold text-muted-foreground sm:col-span-2">
+                Email per la stampa
+                <input aria-label="Email per la stampa" type="email" inputMode="email" autoComplete="off" maxLength={254}
+                  value={printEmail?.slipId === activeSlip.id ? printEmail.value : ""}
+                  onChange={(event) => setPrintEmail({ slipId: activeSlip.id, value: event.target.value })}
+                  placeholder="nome@esempio.it"
+                  className="h-10 min-w-0 rounded-lg border border-input bg-background px-3 text-base font-normal text-foreground sm:text-sm" />
+                <span className="font-normal">Compare solo nel PDF o nella stampa. Non viene salvata nella scheda.</span>
+              </label>}
               {isContact && draftContact && <Button type="button" onClick={() => void saveContactSheet()} disabled={isReadOnly} className="min-h-11 sm:col-span-2">Salva contatto</Button>}
               {isContact && contactSaveMessage && <p role="status" className="text-xs text-muted-foreground sm:col-span-2">{contactSaveMessage}</p>}
               {canAttachContact && draftContact && <p className="text-[11px] text-muted-foreground sm:col-span-2">{draftContact.contactId ? "Contatto collegato a questa scheda." : "Facoltativo: il contatto viene collegato quando nome e telefono sono completi."} {contactSaveMessage}</p>}
