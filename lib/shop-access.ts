@@ -1,8 +1,10 @@
 "use client"
 
 import {
+  isSignInWithEmailLink,
+  sendSignInLinkToEmail,
   signInAnonymously,
-  signInWithEmailAndPassword,
+  signInWithEmailLink,
   type User,
 } from "firebase/auth"
 import {
@@ -22,21 +24,24 @@ import {
 } from "@/lib/operator-local"
 
 export const INVITE_LINK_PREFIX = "#fernot-invite="
+export const OWNER_EMAIL_STORAGE_KEY = "emailForSignIn"
 
-export type InvitePayload = {
-  version: 2
-  token: string
-  operators: SharedLocalOperator[]
+/** Owner = email-link user with a verified email. Staff = anonymous with devices/{uid}. */
+export function isShopOwner(user: User | null | undefined): boolean {
+  if (!user || user.isAnonymous) return false
+  return Boolean(user.email && user.emailVerified)
 }
 
-/** Owner = the single email/password account. Staff = anonymous with a devices/{uid} doc. */
-export function isPasswordOwner(user: User | null | undefined): boolean {
-  if (!user) return false
-  return user.providerData.some((provider) => provider.providerId === "password")
-}
+/** @deprecated Use isShopOwner — kept for any leftover imports during rename. */
+export const isPasswordOwner = isShopOwner
 
 export function hasPendingInviteLink(): boolean {
   return typeof window !== "undefined" && window.location.hash.startsWith(INVITE_LINK_PREFIX)
+}
+
+export function hasPendingOwnerEmailLink(): boolean {
+  if (typeof window === "undefined") return false
+  return isSignInWithEmailLink(auth, window.location.href)
 }
 
 function randomInviteToken(): string {
@@ -74,14 +79,80 @@ export function peekInviteLink(): InvitePayload | null {
   }
 }
 
+export type InvitePayload = {
+  version: 2
+  token: string
+  operators: SharedLocalOperator[]
+}
+
 export function clearInviteHash() {
   if (typeof window === "undefined") return
   if (!window.location.hash.startsWith(INVITE_LINK_PREFIX)) return
   window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}`)
 }
 
+function clearEmailLinkQuery() {
+  if (typeof window === "undefined") return
+  const url = new URL(window.location.href)
+  ;["apiKey", "oobCode", "mode", "lang", "continueUrl"].forEach((key) => url.searchParams.delete(key))
+  const clean = `${url.pathname}${url.search}${url.hash}`
+  window.history.replaceState(null, "", clean || "/")
+}
+
+export function readStoredOwnerEmail(): string | null {
+  if (typeof window === "undefined") return null
+  try {
+    return window.localStorage.getItem(OWNER_EMAIL_STORAGE_KEY)
+  } catch {
+    return null
+  }
+}
+
+export function storeOwnerEmailForSignIn(email: string) {
+  window.localStorage.setItem(OWNER_EMAIL_STORAGE_KEY, email.trim())
+}
+
+export function clearStoredOwnerEmail() {
+  try {
+    window.localStorage.removeItem(OWNER_EMAIL_STORAGE_KEY)
+  } catch {
+    /* ignore */
+  }
+}
+
+export async function sendOwnerSignInLink(email: string): Promise<void> {
+  const trimmed = email.trim()
+  await sendSignInLinkToEmail(auth, trimmed, {
+    url: `${window.location.origin}${window.location.pathname || "/"}`,
+    handleCodeInApp: true,
+  })
+  storeOwnerEmailForSignIn(trimmed)
+}
+
+/**
+ * Completes email-link sign-in when the current URL is a Firebase email link.
+ * Returns:
+ * - "signed-in" when done
+ * - "need-email" when the link was opened on another device (ask user to re-enter email)
+ * - "none" when the URL is not an email link
+ */
+export async function completeOwnerEmailLinkIfPresent(
+  emailOverride?: string,
+): Promise<"signed-in" | "need-email" | "none"> {
+  if (typeof window === "undefined") return "none"
+  if (!isSignInWithEmailLink(auth, window.location.href)) return "none"
+
+  const email = (emailOverride?.trim() || readStoredOwnerEmail() || "").trim()
+  if (!email) return "need-email"
+
+  await signInWithEmailLink(auth, email, window.location.href)
+  clearStoredOwnerEmail()
+  clearEmailLinkQuery()
+  return "signed-in"
+}
+
 export async function createDeviceInviteLink(operators: SharedLocalOperator[]): Promise<string> {
-  if (!isPasswordOwner(auth.currentUser)) {
+  if (!isShopOwner(auth.currentUser)) {
     throw new Error("Solo il titolare può creare un link di accesso.")
   }
   const validated = validateOperators(operators)
@@ -101,7 +172,7 @@ export async function createDeviceInviteLink(operators: SharedLocalOperator[]): 
 }
 
 export async function revokeAllJoinedDevices(): Promise<number> {
-  if (!isPasswordOwner(auth.currentUser)) {
+  if (!isShopOwner(auth.currentUser)) {
     throw new Error("Solo il titolare può revocare i dispositivi.")
   }
   const snapshot = await getDocs(collection(db, "devices"))
@@ -115,7 +186,7 @@ export async function deviceRegistrationExists(uid: string): Promise<boolean> {
 }
 
 export async function joinWithInvite(payload: InvitePayload): Promise<void> {
-  if (isPasswordOwner(auth.currentUser)) {
+  if (isShopOwner(auth.currentUser)) {
     throw new Error("Sei collegato come titolare. Apri il link su un altro dispositivo per lo staff.")
   }
 
@@ -149,8 +220,4 @@ export async function joinWithInvite(payload: InvitePayload): Promise<void> {
 
   saveSharedOperatorMap(payload.operators, alreadyJoined)
   clearInviteHash()
-}
-
-export async function signInOwner(email: string, password: string) {
-  return signInWithEmailAndPassword(auth, email.trim(), password)
 }

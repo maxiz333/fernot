@@ -6,13 +6,17 @@ const fs = require("node:fs")
 const ts = require("typescript")
 const root = path.join(__dirname, "..")
 
+const authMocks = {
+  isSignInWithEmailLink: () => false,
+  sendSignInLinkToEmail: async () => {},
+  signInAnonymously: async () => ({ user: { uid: "anon-1", isAnonymous: true, email: null, emailVerified: false } }),
+  signInWithEmailLink: async () => ({ user: { uid: "owner-1", isAnonymous: false, email: "a@b.c", emailVerified: true } }),
+}
+
 const realLoad = Module._load
 Module._load = function (id, ...args) {
   if (id === "firebase/auth") {
-    return {
-      signInAnonymously: async () => ({ user: { uid: "anon-1", providerData: [] } }),
-      signInWithEmailAndPassword: async () => ({ user: { uid: "owner-1", providerData: [{ providerId: "password" }] } }),
-    }
+    return authMocks
   }
   if (id === "firebase/firestore") {
     return {
@@ -44,27 +48,44 @@ for (const ext of [".ts", ".tsx"]) {
 
 const access = require("../lib/shop-access.ts")
 
-function withHash(hash, run) {
+async function withHash(hash, run) {
   const previous = globalThis.window
   Object.defineProperty(globalThis, "window", {
     configurable: true,
     value: {
-      location: { hash, pathname: "/", search: "", origin: "https://fernot.example" },
-      history: { replaceState() { globalThis.window.location.hash = "" } },
+      location: { hash, pathname: "/", search: "", origin: "https://fernot.example", href: `https://fernot.example/${hash}` },
+      history: {
+        replaceState(_state, _title, url) {
+          if (typeof url === "string") {
+            const next = new URL(url, "https://fernot.example")
+            globalThis.window.location.hash = next.hash
+            globalThis.window.location.pathname = next.pathname
+            globalThis.window.location.search = next.search
+            globalThis.window.location.href = next.href
+          }
+        },
+      },
+      localStorage: {
+        store: Object.create(null),
+        getItem(key) { return this.store[key] ?? null },
+        setItem(key, value) { this.store[key] = String(value) },
+        removeItem(key) { delete this.store[key] },
+      },
     },
   })
-  try { return run() }
-  finally {
+  try {
+    return await run()
+  } finally {
     if (previous === undefined) delete globalThis.window
     else Object.defineProperty(globalThis, "window", { configurable: true, value: previous })
   }
 }
 
-test("invite hash is detected and validated", () => {
+test("invite hash is detected and validated", async () => {
   const operators = [1, 2, 3, 4].map((n) => ({ id: `operatore-${n}`, name: `Nome ${n}` }))
   const token = "a".repeat(43)
   const payload = encodeURIComponent(JSON.stringify({ version: 2, token, operators }))
-  withHash(`#fernot-invite=${payload}`, () => {
+  await withHash(`#fernot-invite=${payload}`, () => {
     assert.equal(access.hasPendingInviteLink(), true)
     const parsed = access.peekInviteLink()
     assert.equal(parsed.token, token)
@@ -72,22 +93,40 @@ test("invite hash is detected and validated", () => {
   })
 })
 
-test("invite hash rejects short tokens and bad profiles", () => {
-  withHash(`#fernot-invite=${encodeURIComponent(JSON.stringify({ version: 2, token: "short", operators: [] }))}`, () => {
+test("invite hash rejects short tokens and bad profiles", async () => {
+  await withHash(`#fernot-invite=${encodeURIComponent(JSON.stringify({ version: 2, token: "short", operators: [] }))}`, () => {
     assert.equal(access.peekInviteLink(), null)
   })
 })
 
-test("password owner detection uses providerData (UI only; rules also pin email)", () => {
-  assert.equal(access.isPasswordOwner({ providerData: [{ providerId: "password" }] }), true)
-  assert.equal(access.isPasswordOwner({ providerData: [] }), false)
-  assert.equal(access.isPasswordOwner(null), false)
+test("shop owner detection uses verified email (not anonymous)", () => {
+  assert.equal(access.isShopOwner({ isAnonymous: false, email: "a@b.c", emailVerified: true }), true)
+  assert.equal(access.isShopOwner({ isAnonymous: false, email: "a@b.c", emailVerified: false }), false)
+  assert.equal(access.isShopOwner({ isAnonymous: true, email: null, emailVerified: false }), false)
+  assert.equal(access.isShopOwner(null), false)
 })
 
-test("firestore.rules pins owner to placeholder email and password provider", () => {
+test("firestore.rules pins owner to placeholder email + email_verified", () => {
   const rules = fs.readFileSync(path.join(root, "firestore.rules"), "utf8")
   assert.match(rules, /function ownerEmail\(\)\s*\{\s*return 'REPLACE_WITH_OWNER_EMAIL@example\.com';/)
-  assert.match(rules, /sign_in_provider == 'password'/)
   assert.match(rules, /request\.auth\.token\.email == ownerEmail\(\)/)
-  assert.doesNotMatch(rules, /function isOwner\(\)[\s\S]*sign_in_provider == 'password';\s*\}/)
+  assert.match(rules, /request\.auth\.token\.email_verified == true/)
+  assert.doesNotMatch(rules, /sign_in_provider == 'password'/)
+})
+
+test("owner email link helpers store emailForSignIn and complete when link present", async () => {
+  await withHash("", async () => {
+    authMocks.isSignInWithEmailLink = () => false
+    await access.sendOwnerSignInLink("titolare@example.com")
+    assert.equal(window.localStorage.getItem("emailForSignIn"), "titolare@example.com")
+
+    authMocks.isSignInWithEmailLink = () => true
+    const result = await access.completeOwnerEmailLinkIfPresent()
+    assert.equal(result, "signed-in")
+    assert.equal(window.localStorage.getItem("emailForSignIn"), null)
+
+    authMocks.isSignInWithEmailLink = () => true
+    const needEmail = await access.completeOwnerEmailLinkIfPresent()
+    assert.equal(needEmail, "need-email")
+  })
 })

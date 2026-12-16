@@ -31,7 +31,8 @@ import {
   createDeviceInviteLink,
   deviceRegistrationExists,
   hasPendingInviteLink,
-  isPasswordOwner,
+  hasPendingOwnerEmailLink,
+  isShopOwner,
   revokeAllJoinedDevices,
 } from "@/lib/shop-access"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -59,7 +60,7 @@ export default function LavagnaPage() {
   const [ownerBusy, setOwnerBusy] = useState(false)
   const [ownerError, setOwnerError] = useState("")
 
-  const ownerMode = isPasswordOwner(shopUser)
+  const ownerMode = isShopOwner(shopUser)
 
   const enterWithOperator = useCallback(() => {
     if (hasPendingSharedOperatorLink() || hasPendingInviteLink()) return
@@ -78,7 +79,7 @@ export default function LavagnaPage() {
       setOperatorName("")
       return
     }
-    if (isPasswordOwner(user)) {
+    if (isShopOwner(user)) {
       setAccessOk(true)
       enterWithOperator()
       return
@@ -114,7 +115,7 @@ export default function LavagnaPage() {
             return
           }
 
-          if (isPasswordOwner(user)) {
+          if (isShopOwner(user)) {
             setAccessOk(true)
             setAuthChecked(true)
             if (hasPendingInviteLink() || hasPendingSharedOperatorLink()) {
@@ -127,8 +128,8 @@ export default function LavagnaPage() {
             return
           }
 
-          // Invite join is in progress: AuthGate will register devices/{uid}. Do not sign out yet.
-          if (hasPendingInviteLink()) {
+          // Invite join or owner email-link completion is in progress: AuthGate handles it.
+          if (hasPendingInviteLink() || hasPendingOwnerEmailLink()) {
             setAccessOk(false)
             setOperatorReady(false)
             setAuthChecked(true)

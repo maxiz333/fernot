@@ -7,7 +7,7 @@ service cloud.firestore {
       return 'REPLACE_WITH_OWNER_EMAIL@example.com';
     }
 
-    // Owner = the single pinned email/password account (not any password user).
+    // Owner = the single pinned email, verified via email-link (passwordless) sign-in.
     // Staff devices = anonymous Auth + an existing devices/{uid} document.
     function isSignedIn() {
       return request.auth != null;
@@ -15,8 +15,8 @@ service cloud.firestore {
 
     function isOwner() {
       return isSignedIn()
-        && request.auth.token.firebase.sign_in_provider == 'password'
-        && request.auth.token.email == ownerEmail();
+        && request.auth.token.email == ownerEmail()
+        && request.auth.token.email_verified == true;
     }
 
     function isJoinedDevice() {
