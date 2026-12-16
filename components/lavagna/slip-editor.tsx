@@ -691,6 +691,7 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
     )
   }
 
+  const trashAction = (<AlertDialog><AlertDialogTrigger asChild><Button type="button" variant="ghost" size="sm" className="min-h-10 gap-2 rounded-xl text-destructive"><Trash2 className="h-4 w-4"/>Sposta nel cestino</Button></AlertDialogTrigger><AlertDialogContent className="max-w-[calc(100%-2rem)] rounded-2xl sm:max-w-md"><AlertDialogHeader><AlertDialogTitle>Mettere il foglio nel cestino?</AlertDialogTitle><AlertDialogDescription>Puoi ripristinarlo dal Cestino insieme ai collegamenti e alle scadenze.</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel className="min-h-11 rounded-xl">Annulla</AlertDialogCancel><AlertDialogAction onClick={handleDelete} className="min-h-11 rounded-xl bg-destructive text-destructive-foreground">Sposta nel cestino</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog>)
   const printFields: SlipPrintFields = {
     heading: slipPrintHeading(activeSlip.shelfId),
     title: activeSlip.title.trim() || titleDefault || "Foglio",
@@ -797,12 +798,12 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
             <Button type="button" variant="ghost" className={cn("fernot-action-labeled", groupPalette && "fernot-collega-color")} style={groupPalette ? { "--fernot-link-light": groupPalette[1], "--fernot-link-dark": groupPalette[2] } as CSSProperties : undefined} data-link-color={groupColor?.paletteIndex} title={groupPalette ? `Collegato · Gruppo ${groupPalette[0]}` : "Collega fogli esistenti"} onClick={openLinkDialog}><Link2 aria-hidden="true" className="h-4 w-4 shrink-0"/><span>{linkedSlips.length ? "Collegato" : "Collega"}</span></Button>
           </div>}
           {activeShelf?.id === "preventivi" && <div className="contents"><Button type="button" disabled={relatedBusy || isReadOnly} onClick={() => setConversionDialogOpen(true)} aria-label="Trasforma in ordine" title="Trasforma in ordine" className="fernot-action-transform"><ShoppingBasket className="h-4 w-4 shrink-0"/><span>Trasforma in ordine</span></Button>{isReadOnly && <span className="sr-only">Sblocca modifica per trasformare.</span>}</div>}
-          <div className="contents">
+          {!isQuote && <div className="contents">
             <Button type="button" variant="ghost" onClick={() => setOrganizeOpen((value) => !value)} aria-expanded={organizeOpen} aria-label={organizeOpen ? "Chiudi Organizza" : "Apri Organizza"} title="Organizza" className="fernot-action-organize"><span>{organizeOpen ? "Organizza ✓" : "Organizza"}</span></Button>
-          </div>
+          </div>}
           </div>
           {relatedError && <p role="alert" className="mt-2 text-sm text-destructive">{relatedError}</p>}
-          {organizeOpen && <section aria-label="Organizza" className="mt-1 grid gap-3 rounded-xl border border-border bg-secondary/20 p-3 sm:grid-cols-2">
+          {!isQuote && organizeOpen && <section aria-label="Organizza" className="mt-1 grid gap-3 rounded-xl border border-border bg-secondary/20 p-3 sm:grid-cols-2">
             <Button type="button" size="sm" variant={taskMeta?.dueDate === localTodayKey ? "default" : "outline"} disabled={isReadOnly} onClick={() => { if (activeSlipId) { void setSlipDueDate(activeSlipId, taskMeta?.dueDate === localTodayKey ? null : localTodayKey); flushMetaAutosave(activeSlipId) } }} className="min-h-10 w-fit gap-2 rounded-xl" aria-pressed={taskMeta?.dueDate === localTodayKey}><CalendarDays aria-hidden="true" className="h-4 w-4"/>Segna da fare oggi</Button>
             {activeShelf?.id === "ordini" && <div className="grid w-full grid-cols-3 gap-2 rounded-xl border border-border bg-background/60 p-2 sm:col-span-2">
               <label className="grid min-w-0 gap-1 text-xs font-medium text-muted-foreground">Richiesta<Input aria-label="Quantità richiesta" type="number" min="0" className="h-10 w-full min-w-0 rounded-xl text-foreground" disabled={isReadOnly} value={orderProgressDraft?.id === activeSlip.id ? orderProgressDraft.requested : progress.requested ?? quantityValue} onChange={(event) => changeOrderProgressDraft("requested", event.target.value)} onBlur={() => flushOrderProgressDraft(activeSlip.id)}/></label>
@@ -811,7 +812,7 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
               <p className="col-span-3 px-1 text-xs font-semibold text-muted-foreground">{receiptStatus}</p>
             </div>}
             {activeSlip.isUrgent && !taskMeta?.dueDate && <span className="text-xs font-semibold text-urgent">Urgente · senza data</span>}
-            <div className="flex flex-wrap gap-2 sm:col-span-2"><Button type="button" variant="outline" size="sm" onClick={() => setReadOnly(!isReadOnly)} className="min-h-10 gap-2 rounded-xl">{isReadOnly ? <Lock className="h-4 w-4"/> : <LockOpen className="h-4 w-4"/>}{isReadOnly ? "Sblocca modifica" : "Blocca modifica"}</Button><AlertDialog><AlertDialogTrigger asChild><Button type="button" variant="ghost" size="sm" className="min-h-10 gap-2 rounded-xl text-destructive"><Trash2 className="h-4 w-4"/>Sposta nel cestino</Button></AlertDialogTrigger><AlertDialogContent className="max-w-[calc(100%-2rem)] rounded-2xl sm:max-w-md"><AlertDialogHeader><AlertDialogTitle>Mettere il foglio nel cestino?</AlertDialogTitle><AlertDialogDescription>Puoi ripristinarlo dal Cestino insieme ai collegamenti e alle scadenze.</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel className="min-h-11 rounded-xl">Annulla</AlertDialogCancel><AlertDialogAction onClick={handleDelete} className="min-h-11 rounded-xl bg-destructive text-destructive-foreground">Sposta nel cestino</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog></div>
+            <div className="flex flex-wrap gap-2 sm:col-span-2"><Button type="button" variant="outline" size="sm" onClick={() => setReadOnly(!isReadOnly)} className="min-h-10 gap-2 rounded-xl">{isReadOnly ? <Lock className="h-4 w-4"/> : <LockOpen className="h-4 w-4"/>}{isReadOnly ? "Sblocca modifica" : "Blocca modifica"}</Button>{trashAction}</div>
           </section>}
           {(isQuote || activeSlip.shelfId === "ordini" && quoteLines.length > 0) && <QuoteLines lines={quoteLines} readOnly={isReadOnly} onChange={(lines) => { void updateSlip(activeSlip.id, { quoteLinesJson: JSON.stringify(lines) }, { persist: false }); queueAutosave(activeSlip.id) }} onBlur={() => flushAutosave(activeSlip.id)} />}
           {noteHintMessage && <div className="mt-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-100">{noteHintMessage}</div>}
@@ -824,6 +825,7 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
       {/* Status bar */}
       <div className="border-t border-border px-4 py-2 bg-gradient-to-r from-secondary/20 to-transparent sm:px-6">
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[10px] text-muted-foreground">
+          {isQuote && trashAction}
           <span>{activeSlip.content.length} caratteri</span>
           <span className={cn("inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 font-semibold", saveStatusClass)}>
             <span className={cn("h-1.5 w-1.5 rounded-full", saveStatusDotClass)} />
