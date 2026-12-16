@@ -68,7 +68,7 @@ export function QuickActions({ onCreateSuccess }: { onCreateSuccess: (id: string
   const categoryButton = !isAllView && categoryActionsTarget ? createPortal(
     <Button type="button" size="sm" className="fernot-action-context-trigger" disabled={isCreating} aria-label={"+ " + triggerLabel} title={triggerLabel}
       onClick={() => { void handleCreateSlip(directOption, false, !isKnownShelf ? (activeSidebarShelfId ?? undefined) : undefined) }}>
-      <Plus aria-hidden="true" className="h-4 w-4"/><span>{triggerLabel}</span>
+      {activeSidebarShelfId === repairShelfId ? <span aria-hidden="true">🔧</span> : <Plus aria-hidden="true" className="h-4 w-4"/>}<span>{triggerLabel}</span>
     </Button>, categoryActionsTarget
   ) : null
 
@@ -88,7 +88,7 @@ export function QuickActions({ onCreateSuccess }: { onCreateSuccess: (id: string
             {quickCreateOptions.map((option) => (
               <DropdownMenuItem key={option.id} onSelect={() => { void handleCreateSlip(option, true) }} disabled={isCreating} className="min-h-14 gap-3 rounded-xl px-3 py-2.5">
                 <span className={option.id === "ordine" ? "flex h-9 w-9 items-center justify-center rounded-xl bg-sky/15 text-sky" : option.id === "contatto" ? "flex h-9 w-9 items-center justify-center rounded-xl bg-accent/15 text-accent" : "flex h-9 w-9 items-center justify-center rounded-xl bg-primary/10 text-primary"}>
-                  {option.id === "preventivo" ? <span aria-hidden="true" className="text-sm">📈</span> : option.id === "vuoto" ? <span aria-hidden="true" className="text-sm">📝</span> : <option.icon className="h-4 w-4"/>}
+                  {option.id === "preventivo" ? <span aria-hidden="true" className="text-sm">📈</span> : option.id === "vuoto" ? <span aria-hidden="true" className="text-sm">📝</span> : option.id === "riparazione" ? <span aria-hidden="true" className="text-sm">🔧</span> : <option.icon className="h-4 w-4"/>}
                 </span>
                 <span className="min-w-0"><span className="block font-semibold">{option.label}</span><span className="block text-[11px] text-muted-foreground">{option.id === "contatto" ? "Contatti" : option.id === "preventivo" ? "Preventivi" : option.id === "ordine" ? "Ordini Articoli" : option.id === "riparazione" ? "Ricevuta e dati del prodotto" : "Note"}</span></span>
               </DropdownMenuItem>

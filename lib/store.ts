@@ -310,7 +310,9 @@ const persistOrderProgress = async (id: string, fields: Partial<OrderProgress>, 
   for (const key of Object.keys(fields) as (keyof OrderProgress)[]) {
     if (current[key] !== base[key] && current[key] !== fields[key]) throw new Error("order_progress_conflict")
   }
-  tx.update(ref, { "appMeta.orderProgress": { ...current, ...fields }, updatedAt: serverTimestamp() })
+  const next = { ...current, ...fields }
+  tx.update(ref, { "appMeta.orderProgress": next, updatedAt: serverTimestamp() })
+  return next
 })
 const defaultTitleByType: Record<SlipType, string> = {
   vuoto: "Nuovo Foglio",
@@ -453,7 +455,8 @@ export const useStore = create<StoreState>()((set, get) => ({
     let linkRows: Array<{ id: string; leftId: string; rightId: string; leftCaption?: string; rightCaption?: string }> = []
     const readIssues: { slips?: string; links?: string } = {}
     const showReadIssues = () => set({ syncReadError: readIssues.slips ?? readIssues.links ?? null })
-    const publish = () => {
+    const publish = (confirmed = false) => {
+      const retryMeta: string[] = [], retryProgress: string[] = []
       // The links listener can respond first. Do not clear the board before receiving its slips.
       if (!hasReceivedSlipSnapshot) return
       // Keep unsaved local edits visible; retire them only when the server echoes the exact value.
@@ -463,9 +466,9 @@ export const useStore = create<StoreState>()((set, get) => ({
         if (!edit) continue
         const fields = { ...edit.fields }, base = { ...edit.base }, saved = { ...(edit.saved ?? {}) }
         for (const key of Object.keys(fields) as PersistedSlipField[]) {
-          if (slip[key] === fields[key] && !saveQueues.has(slip.id)) { delete fields[key]; delete base[key] }
+          if (confirmed && slip[key] === fields[key] && !saveQueues.has(slip.id)) { delete fields[key]; delete base[key] }
         }
-        for (const key of Object.keys(saved) as PersistedSlipField[]) if (slip[key] === saved[key] && !saveQueues.has(slip.id)) delete saved[key]
+        for (const key of Object.keys(saved) as PersistedSlipField[]) if (confirmed && slip[key] === saved[key] && !saveQueues.has(slip.id)) delete saved[key]
         if (Object.keys(fields).length || Object.keys(saved).length) pendingSlipEdits[slip.id] = { fields, base, ...(Object.keys(saved).length ? { saved } : {}) }
         else delete pendingSlipEdits[slip.id]
       }
@@ -476,11 +479,18 @@ export const useStore = create<StoreState>()((set, get) => ({
         const pending = pendingSlipMeta[slip.id]
         if (!pending) continue
         const meta = slip.appMeta ?? {}, fields = { ...pending.fields }, base = { ...pending.base }
-        for (const key of Object.keys(fields) as (keyof PendingSlipMetaFields)[]) {
-          const remoteValue = key === "status" ? ((meta.status as SlipStatus | undefined) ?? null) : key === "dueDate" ? ((meta.dueDate as string | null | undefined) ?? null) : Boolean(meta.isDone)
-          if (remoteValue === fields[key]) { delete fields[key]; delete base[key] }
+        const keys = Object.keys(fields) as (keyof PendingSlipMetaFields)[]
+        const remote = (key: keyof PendingSlipMetaFields) => key === "status" ? ((meta.status as SlipStatus | undefined) ?? null) : key === "dueDate" ? ((meta.dueDate as string | null | undefined) ?? null) : Boolean(meta.isDone)
+        const canReconcile = confirmed && !saveQueues.has(slip.id) && !meta.trashedAt
+        let conflict = pending.conflict
+        if (canReconcile) {
+          for (const key of keys) if (remote(key) === fields[key]) { delete fields[key]; delete base[key] }
+          if (conflict && keys.every((key) => !(key in fields) || remote(key) === base[key])) {
+            conflict = false
+            if (Object.keys(fields).length) retryMeta.push(slip.id)
+          }
         }
-        if (Object.keys(fields).length) pendingSlipMeta[slip.id] = { fields, base, ...(pending.conflict ? { conflict: true } : {}) }
+        if (Object.keys(fields).length) pendingSlipMeta[slip.id] = { fields, base, ...(conflict ? { conflict: true } : {}) }
         else delete pendingSlipMeta[slip.id]
       }
       persistPendingSlipMeta(pendingSlipMeta)
@@ -515,10 +525,16 @@ export const useStore = create<StoreState>()((set, get) => ({
         const pendingProgress = pendingOrderProgress[slip.id]
         if (pendingProgress) {
           const fields = { ...pendingProgress.fields }, base = { ...pendingProgress.base }
-          for (const key of Object.keys(fields) as (keyof OrderProgress)[]) {
-            if (serverProgress[key] === fields[key]) { delete fields[key]; delete base[key] }
+          const keys = Object.keys(fields) as (keyof OrderProgress)[]
+          let conflict = pendingProgress.conflict
+          if (confirmed && !saveQueues.has(slip.id) && !meta.trashedAt) {
+            for (const key of keys) if (serverProgress[key] === fields[key]) { delete fields[key]; delete base[key] }
+            if (conflict && keys.every((key) => !(key in fields) || serverProgress[key] === base[key])) {
+              conflict = false
+              if (Object.keys(fields).length) retryProgress.push(slip.id)
+            }
           }
-          if (Object.keys(fields).length) pendingOrderProgress[slip.id] = { fields, base, ...(pendingProgress.conflict ? { conflict: true } : {}) }
+          if (Object.keys(fields).length) pendingOrderProgress[slip.id] = { fields, base, ...(conflict ? { conflict: true } : {}) }
           else delete pendingOrderProgress[slip.id]
         }
         progress[slip.id] = { ...serverProgress, ...(pendingProgress?.fields ?? {}) }
@@ -528,13 +544,16 @@ export const useStore = create<StoreState>()((set, get) => ({
         if (meta.quoteUndo && typeof meta.quoteUndo === "object") undo[slip.id] = meta.quoteUndo as QuoteUndoRecord
       }
       persistPendingOrderProgress(pendingOrderProgress)
-      set((state) => ({ allSlips: slipRows, slips: active, pendingSlipEdits, pendingSlipMeta, pendingOrderProgress, trash, slipLinks, slipLinkCaptions, slipStatuses: statuses, orderProgress: progress, slipTasks: tasks, structuredQuantities: quantities, slipOrigins: origins, quoteUndoRecords: undo, activeSlipId: state.activeSlipId === null ? null : active.some((s) => s.id === state.activeSlipId) ? state.activeSlipId : active[0]?.id ?? null, isLoading: false, syncError: Object.values(pendingOrderProgress).some((value) => value.conflict) || Object.values(pendingSlipMeta).some((value) => value.conflict) ? "Una modifica è cambiata su un altro dispositivo. La bozza locale è conservata per il controllo." : null }))
+      set((state) => ({ allSlips: slipRows, slips: active, pendingSlipEdits, pendingSlipMeta, pendingOrderProgress, trash, slipLinks, slipLinkCaptions, slipStatuses: statuses, orderProgress: progress, slipTasks: tasks, structuredQuantities: quantities, slipOrigins: origins, quoteUndoRecords: undo, activeSlipId: state.activeSlipId === null ? null : active.some((s) => s.id === state.activeSlipId) ? state.activeSlipId : active[0]?.id ?? null, isLoading: false }))
       if (hasReceivedSlipSnapshot && !didRetryStartupQueues && typeof navigator !== "undefined" && navigator.onLine) {
         didRetryStartupQueues = true
         startupPendingSlipEdits.forEach((id) => { void get().saveSlip(id) })
         startupPendingSlipMeta.forEach((id) => { void get().flushSlipMeta(id) })
         get().retryOrderProgress()
+      } else {
+        for (const id of retryProgress) { const pending = get().pendingOrderProgress[id]; if (pending) void get().setOrderProgress(id, pending.fields) }
       }
+      for (const id of retryMeta) if (!saveQueues.has(id)) void get().flushSlipMeta(id)
     }
     let unsubscribeSlips: Unsubscribe = () => {}
     let unsubscribeLinks: Unsubscribe = () => {}
@@ -557,7 +576,7 @@ export const useStore = create<StoreState>()((set, get) => ({
             ...(typeof data.transformedByOperatorId === "string" ? { transformedByOperatorId: data.transformedByOperatorId } : {}),
           } satisfies Slip
         })
-        publish()
+        publish(!snapshot.metadata?.fromCache && !snapshot.metadata?.hasPendingWrites)
       },
       (error) => {
         readIssues.slips = error.code === "permission-denied"
@@ -574,6 +593,7 @@ export const useStore = create<StoreState>()((set, get) => ({
       autoRetry.clear("read:links")
       delete readIssues.links
       showReadIssues()
+      if (hasReceivedSlipSnapshot) slipRows = get().allSlips
       linkRows = snapshot.docs.map((item) => ({ id: item.id, ...(item.data() as { leftId: string; rightId: string; leftCaption?: string; rightCaption?: string }) }))
       publish()
     }, (error) => {
@@ -672,7 +692,7 @@ export const useStore = create<StoreState>()((set, get) => ({
     catch { set({ syncError: "Impossibile aggiornare il collegamento." }) }
   },
 
-  setSlipDueDate: async (id, dueDate) => { get().queueSlipMeta(id, dueDate === null ? { dueDate, isDone: false } : { dueDate }) },
+  setSlipDueDate: async (id, dueDate) => { get().queueSlipMeta(id, { dueDate }) },
 
   queueSlipMeta: (id, changes) => {
     const baseline = get().allSlips.find((slip) => slip.id === id)
@@ -724,7 +744,13 @@ export const useStore = create<StoreState>()((set, get) => ({
         })
         set((state) => {
           const latest = state.pendingSlipMeta[id]
-          if (!latest) return {}
+          const allSlips = state.allSlips.map((slip) => {
+            if (slip.id !== id) return slip
+            const appMeta = { ...(slip.appMeta ?? {}), ...captured }
+            if (captured.status === null) delete appMeta.status
+            return { ...slip, appMeta }
+          })
+          if (!latest) return { allSlips }
           const fields = { ...latest.fields }, nextBase = { ...latest.base }
           for (const key of Object.keys(captured) as (keyof PendingSlipMetaFields)[]) {
             if (fields[key] === captured[key]) { delete fields[key]; delete nextBase[key] }
@@ -734,7 +760,7 @@ export const useStore = create<StoreState>()((set, get) => ({
           if (Object.keys(fields).length) pendingSlipMeta[id] = { fields, base: nextBase }
           else delete pendingSlipMeta[id]
           persistPendingSlipMeta(pendingSlipMeta)
-          return { pendingSlipMeta }
+          return { pendingSlipMeta, allSlips }
         })
       })
       autoRetry.clear(`meta:${id}`)
@@ -743,7 +769,7 @@ export const useStore = create<StoreState>()((set, get) => ({
       if (isTemporarySyncError(error)) autoRetry.retry(`meta:${id}`, () => { void get().flushSlipMeta(id) })
       else autoRetry.clear(`meta:${id}`)
       if (error instanceof Error && error.message === "slip_meta_conflict") {
-        set((state) => { const current = state.pendingSlipMeta[id]; if (!current) return {}; const pendingSlipMeta = { ...state.pendingSlipMeta, [id]: { ...current, conflict: true } }; persistPendingSlipMeta(pendingSlipMeta); return { pendingSlipMeta, syncError: "Lo stato o la scadenza è cambiato su un altro dispositivo. La modifica locale è conservata per il controllo." } })
+        set((state) => { const current = state.pendingSlipMeta[id]; if (!current) return {}; const pendingSlipMeta = { ...state.pendingSlipMeta, [id]: { ...current, conflict: true } }; persistPendingSlipMeta(pendingSlipMeta); return { pendingSlipMeta } })
       } else set({ syncError: "Errore durante il salvataggio. La modifica è conservata su questo dispositivo." })
     } finally { endSaving(set) }
   },
@@ -754,8 +780,11 @@ export const useStore = create<StoreState>()((set, get) => ({
   },
 
   toggleSlipDone: async (id) => {
-    const current = get().slipTasks[id]
-    try { await persistTrackedMeta(id, { isDone: !(current?.isDone ?? false) }, set) } catch { set({ syncError: "Impossibile aggiornare l'attività." }) }
+    const slip = get().allSlips.find((item) => item.id === id)
+    if (!slip || slip.appMeta?.trashedAt) return
+    const isDone = !(get().slipTasks[id]?.isDone ?? Boolean(slip.appMeta?.isDone))
+    get().queueSlipMeta(id, { isDone, ...(isRepairShelf(slip.shelfId, get().legacyRepairShelfIds) ? { status: isDone ? "completato" : "in_corso" } : {}) })
+    await get().flushSlipMeta(id)
   },
 
   setSlipStatus: async (id, status) => {
@@ -823,15 +852,21 @@ export const useStore = create<StoreState>()((set, get) => ({
         if (current?.conflict) return
         const captured = { ...current?.fields }, base = { ...current?.base }
         if (Object.keys(captured).length) {
-          await persistOrderProgress(id, captured, base)
+          const committed = await persistOrderProgress(id, captured, base)
           set((state) => {
+            const allSlips = state.allSlips.map((slip) => slip.id === id ? { ...slip, appMeta: { ...(slip.appMeta ?? {}), orderProgress: committed } } : slip)
             const pending = state.pendingOrderProgress[id]
-            if (!pending) return {}
-            const nextBase = { ...pending.base }
-            for (const key of Object.keys(captured) as (keyof OrderProgress)[]) if (pending.fields[key] !== captured[key]) nextBase[key] = captured[key] as never
-            const pendingOrderProgress = { ...state.pendingOrderProgress, [id]: { ...pending, base: nextBase } }
+            if (!pending) return { allSlips }
+            const fields = { ...pending.fields }, nextBase = { ...pending.base }
+            for (const key of Object.keys(captured) as (keyof OrderProgress)[]) {
+              if (fields[key] === captured[key]) { delete fields[key]; delete nextBase[key] }
+              else nextBase[key] = captured[key] as never
+            }
+            const pendingOrderProgress = { ...state.pendingOrderProgress }
+            if (Object.keys(fields).length) pendingOrderProgress[id] = { fields, base: nextBase }
+            else delete pendingOrderProgress[id]
             persistPendingOrderProgress(pendingOrderProgress)
-            return { pendingOrderProgress }
+            return { pendingOrderProgress, allSlips }
           })
         }
       })
@@ -841,7 +876,7 @@ export const useStore = create<StoreState>()((set, get) => ({
       if (isTemporarySyncError(error)) autoRetry.retry(`progress:${id}`, () => { const pending = get().pendingOrderProgress[id]; if (pending && !pending.conflict) void get().setOrderProgress(id, pending.fields) })
       else autoRetry.clear(`progress:${id}`)
       if (error instanceof Error && error.message === "order_progress_conflict") {
-        set((state) => { const current = state.pendingOrderProgress[id]; if (!current) return { syncError: "La quantità è stata modificata altrove." }; const pendingOrderProgress = { ...state.pendingOrderProgress, [id]: { ...current, conflict: true } }; persistPendingOrderProgress(pendingOrderProgress); return { pendingOrderProgress, syncError: "La quantità è stata modificata su un altro dispositivo. La modifica locale è conservata per il controllo." } })
+        set((state) => { const current = state.pendingOrderProgress[id]; if (!current) return { syncError: "La quantità è stata modificata altrove." }; const pendingOrderProgress = { ...state.pendingOrderProgress, [id]: { ...current, conflict: true } }; persistPendingOrderProgress(pendingOrderProgress); return { pendingOrderProgress } })
       } else set({ syncError: "Errore durante il salvataggio della ricezione. La quantità è conservata su questo dispositivo." })
     }
     finally { endSaving(set) }

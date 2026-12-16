@@ -20,7 +20,7 @@ import { it } from "date-fns/locale"
 import { Calendar } from "@/components/ui/calendar"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { getSlipListEdit } from "@/lib/slip-list-edit"
-import { Trash2, X, Link2, Unlink, Search, ShoppingBasket, UserRound, CalendarDays, Check, ChevronDown, ChevronUp, Flame } from "lucide-react"
+import { Trash2, X, Link2, Unlink, Search, ShoppingBasket, UserRound, Check, ChevronDown, ChevronUp, Flame } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -262,8 +262,12 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
       else if (!hints.ambiguousContact) void saveDraftContact()
     }
     if (hints.dueDate) {
-      if (!taskMeta?.dueDate) { void setSlipDueDate(activeSlipId, hints.dueDate); queueMetaAutosave(activeSlipId) }
-      else if (taskMeta.dueDate !== hints.dueDate) setSuggestedDueDate(hints.dueDate)
+      const { allSlips, pendingSlipMeta } = useStore.getState()
+      const fields = pendingSlipMeta[activeSlipId]?.fields
+      const confirmed = allSlips.find((slip) => slip.id === activeSlipId)?.appMeta
+      const manuallyCleared = fields?.dueDate === null || (fields?.dueDate === undefined && confirmed?.dueDate === null)
+      if (!taskMeta?.dueDate && !manuallyCleared && activeSlip.shelfId !== "clienti") { void setSlipDueDate(activeSlipId, hints.dueDate); queueMetaAutosave(activeSlipId) }
+      else if (!manuallyCleared && activeSlip.shelfId !== "clienti" && taskMeta?.dueDate !== hints.dueDate) setSuggestedDueDate(hints.dueDate)
     }
     if (hints.requestedQuantity !== undefined && activeSlip.shelfId === "ordini") {
       if (progress.requested === null) setOrderProgress(activeSlipId, { requested: hints.requestedQuantity })
@@ -318,9 +322,10 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
     || pendingSlipMeta[activeSlipId]
     || pendingOrderProgress[activeSlipId]
   )
-  const hasSyncProblem = Boolean(syncError || syncReadError)
+  const hasConflict = !!activeSlipId && Boolean(pendingSlipMeta[activeSlipId]?.conflict || pendingOrderProgress[activeSlipId]?.conflict)
+  const hasSyncProblem = Boolean(syncError || syncReadError || hasConflict)
   const saveStatusText = hasSyncProblem
-    ? "Sincronizzazione da verificare"
+    ? hasConflict ? "Modifiche non salvate" : "Salvataggio non confermato"
     : isSaving ? "Salvataggio…" : hasPendingSave ? "In attesa di sincronizzazione" : "Sincronizzato"
   const saveStatusDotClass = hasSyncProblem ? "bg-destructive" : isSaving || hasPendingSave ? "bg-amber animate-pulse" : "bg-success"
   const saveStatusClass = hasSyncProblem ? "border-red-300 bg-red-50 text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200" : isSaving || hasPendingSave ? "border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-100" : "border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-200"
@@ -348,6 +353,20 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
     queueMetaAutosave(activeSlipId)
     setCalendarSlipId(null)
   }
+  const calendarControl = activeSlip ? (
+              <Popover key={activeSlip.id} open={calendarSlipId === activeSlip.id} onOpenChange={(open) => setCalendarSlipId(open ? activeSlip.id : null)}>
+                <PopoverTrigger asChild>
+                  <button type="button" className={cn("fernot-compact-date-wrap", isReadOnly && "opacity-50")} disabled={isReadOnly} aria-label="Scadenza o promemoria" title="Scadenza / promemoria">
+                    <span aria-hidden="true">📅</span>
+                    {taskMeta?.dueDate && <time dateTime={taskMeta.dueDate}>{taskMeta.dueDate.slice(8, 10)}/{taskMeta.dueDate.slice(5, 7)}/{taskMeta.dueDate.slice(2, 4)}</time>}
+                  </button>
+                </PopoverTrigger>
+                <PopoverContent align="end" aria-label="Calendario scadenza" className="w-auto max-w-[calc(100vw-1rem)] p-1">
+                  <Calendar mode="single" locale={it} defaultMonth={selectedCalendarDate} selected={selectedCalendarDate} onSelect={(date) => changeCalendarDate(date ?? null)} />
+                  {taskMeta?.dueDate && <Button type="button" variant="ghost" size="sm" className="w-full" onClick={() => changeCalendarDate(null)}>Rimuovi data</Button>}
+                </PopoverContent>
+              </Popover>
+  ) : null
   const existingContacts = linkedSlips.filter((slip) => slip.shelfId === "clienti")
   const draftContact = activeSlip ? draftContactInfo[activeSlip.id] : undefined
   const isContact = activeSlip?.shelfId === "clienti"
@@ -766,25 +785,8 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
                 <option value="in_corso">In corso</option>
                 <option value="completato">Completata</option>
               </select>}
-              <Popover key={activeSlip.id} open={calendarSlipId === activeSlip.id} onOpenChange={(open) => setCalendarSlipId(open ? activeSlip.id : null)}>
-                <PopoverTrigger asChild>
-                  <button type="button" className={cn("fernot-compact-date-wrap", isReadOnly && "opacity-50")} disabled={isReadOnly} aria-label="Scadenza o promemoria" title="Scadenza / promemoria">
-                    <span aria-hidden="true">📅</span>
-                    {taskMeta?.dueDate && <time dateTime={taskMeta.dueDate}>{taskMeta.dueDate.slice(8, 10)}/{taskMeta.dueDate.slice(5, 7)}/{taskMeta.dueDate.slice(2, 4)}</time>}
-                  </button>
-                </PopoverTrigger>
-                <PopoverContent align="end" aria-label="Calendario scadenza" className="w-auto max-w-[calc(100vw-1rem)] p-1">
-                  <Calendar mode="single" locale={it} defaultMonth={selectedCalendarDate} selected={selectedCalendarDate} onSelect={(date) => { if (date) changeCalendarDate(date) }} />
-                  {taskMeta?.dueDate && <Button type="button" variant="ghost" size="sm" className="w-full" onClick={() => changeCalendarDate(null)}>Rimuovi data</Button>}
-                </PopoverContent>
-              </Popover>
-            </div> : activeSlip.shelfId !== "clienti" ? <label className="grid max-w-[11rem] min-w-0 gap-1 text-xs font-semibold text-muted-foreground" htmlFor="slip-due-date">
-              Scadenza / promemoria
-              <span className="relative block min-w-0">
-                <Input id="slip-due-date" type="date" value={taskMeta?.dueDate ?? ""} disabled={isReadOnly} onChange={(event) => { if (activeSlipId) { void setSlipDueDate(activeSlipId, event.target.value || null); queueMetaAutosave(activeSlipId) } }} className="fernot-header-date h-11 min-w-0 rounded-xl bg-secondary/40 pl-2 pr-7 text-base font-semibold"/>
-                <CalendarDays aria-hidden="true" className="pointer-events-none absolute right-2.5 top-1/2 size-3.5 -translate-y-1/2" />
-              </span>
-            </label> : null}
+              {calendarControl}
+            </div> : activeSlip.shelfId !== "clienti" ? calendarControl : null}
           </div>
           <div className={cn("fernot-slip-history mt-2", hasConversionDate || (activeSlip.shelfId === "ordini" && authorNames.transformer) ? "fernot-slip-history-converted" : "fernot-slip-history-created-only")} aria-label="Date e attribuzione">
             <div className="fernot-slip-history-cell">
