@@ -22,7 +22,7 @@ const db = {
     const docs = [...documents.entries()].filter(([id, doc]) => (request.collection === "slipLinks" ? id.startsWith("link-") : !id.startsWith("link-")) && doc[match?.field] === match?.value).map(([id, val]) => ({ id, ref:id, data:()=>val }))
     return { empty: !docs.length, docs }
   },
-  onSnapshot: (query, next, error) => {const key=query.collection??query;listeners.set(key,{next,error});return ()=>listeners.delete(key)},
+  onSnapshot: (query, first, second, third) => {const key=query.collection??query;listeners.set(key,{next: typeof first === "function" ? first : second,error: typeof first === "function" ? second : third});return ()=>listeners.delete(key)},
   serverTimestamp: () => 1,
   runTransaction: async (_, action) => {
     const mutations = []
@@ -602,4 +602,118 @@ test("an old flagged draft automatically synchronizes when its saved base is con
     assert.equal(documents.get("test").appMeta.dueDate,null)
     assert.equal(useStore.getState().pendingSlipMeta.test,undefined)
   } finally { stop() }
+})
+
+test("cache alone does not clear a draft; a server-only metadata update triggers recovery", async () => {
+  const slip={...sheet("test",false),shelfId:"riparazioni",appMeta:{status:"in_corso",isDone:false}}
+  reset(slip,slip)
+  useStore.setState({pendingOrderProgress:{},pendingSlipMeta:{test:{fields:{status:"completato",isDone:true},base:{status:"in_corso",isDone:false}}}})
+  const stop=useStore.getState().subscribeToSlips()
+  try {
+    listeners.get("slips").next({metadata:{fromCache:true},docs:[{id:"test",data:()=>({...slip,appMeta:{status:"completato",isDone:true}})}]})
+    await new Promise(resolve=>setImmediate(resolve))
+    assert.ok(useStore.getState().pendingSlipMeta.test)
+    assert.equal(writes.length,0)
+    listeners.get("slips").next({metadata:{fromCache:false},docs:[{id:"test",data:()=>documents.get("test")}]})
+    await new Promise(resolve=>setImmediate(resolve))
+    assert.equal(useStore.getState().pendingSlipMeta.test,undefined)
+    assert.equal(documents.get("test").appMeta.isDone,true)
+  } finally { stop() }
+})
+
+test("a legacy order lacking a received field treats it as zero consistently", async () => {
+  const slip={...sheet("test",false),appMeta:{orderProgress:{requested:3}}}
+  reset(slip,slip)
+  useStore.setState({pendingOrderProgress:{},pendingSlipMeta:{}})
+  await useStore.getState().setOrderProgress("test",{received:1})
+  assert.deepEqual(documents.get("test").appMeta.orderProgress,{requested:3,received:1})
+  assert.equal(useStore.getState().pendingOrderProgress.test,undefined)
+})
+
+const {reviewSlipSync}=require("../lib/slip-sync-review.ts")
+
+test("conflict choices are specific to a sheet and preserve an independent queued change", async () => {
+  const slip={...sheet("test",false),appMeta:{dueDate:"2026-12-19",status:"bozza"}}
+  reset(slip,slip)
+  const pending={fields:{dueDate:today,status:"inviato"},base:{dueDate:null,status:"bozza"},conflict:true}
+  useStore.setState({pendingSlipMeta:{test:pending},pendingOrderProgress:{}})
+  const review=reviewSlipSync(slip,pending)
+  assert.deepEqual(review.meta,[{key:"dueDate",local:today,remote:"2026-12-19"}])
+  assert.equal(await useStore.getState().resolveSlipSync("missing",review,"local"),false)
+  assert.equal(await useStore.getState().resolveSlipSync("test",review,"remote"),true)
+  assert.deepEqual(documents.get("test").appMeta,{dueDate:"2026-12-19",status:"inviato"})
+  assert.equal(useStore.getState().pendingSlipMeta.test,undefined)
+})
+
+test("choosing local still refuses to overwrite a newer value than the one the operator saw", async () => {
+  const slip={...sheet("test",false),appMeta:{dueDate:"2026-12-19"}}
+  reset(slip,slip)
+  const pending={fields:{dueDate:today},base:{dueDate:null},conflict:true}
+  useStore.setState({pendingSlipMeta:{test:pending},pendingOrderProgress:{}})
+  const review=reviewSlipSync(slip,pending)
+  documents.set("test",{...slip,appMeta:{dueDate:"2026-12-20"}})
+  await useStore.getState().resolveSlipSync("test",review,"local")
+  assert.equal(documents.get("test").appMeta.dueDate,"2026-12-20")
+  assert.equal(useStore.getState().pendingSlipMeta.test.conflict,true)
+  assert.equal(useStore.getState().pendingSlipMeta.test.fields.dueDate,today)
+})
+
+test("the operator can deliberately save a local date after reviewing the online value", async () => {
+  const slip={...sheet("test",false),appMeta:{dueDate:"2026-12-19",isDone:true}}
+  reset(slip,slip)
+  const pending={fields:{dueDate:null},base:{dueDate:today},conflict:true}
+  useStore.setState({pendingSlipMeta:{test:pending},pendingOrderProgress:{}})
+  assert.equal(await useStore.getState().resolveSlipSync("test",reviewSlipSync(slip,pending),"local"),true)
+  assert.deepEqual(documents.get("test").appMeta,{dueDate:null,isDone:true})
+  assert.equal(useStore.getState().pendingSlipMeta.test,undefined)
+})
+
+test("repair completion accepts an equivalent legacy In corso state and preserves its due date", async () => {
+  const local = {...sheet("legacy-status", false), shelfId:"riparazioni", appMeta:{dueDate:today}}
+  reset({...local, appMeta:{dueDate:today, status:"in_corso", isDone:false}}, local)
+  useStore.setState({pendingSlipMeta:{},pendingOrderProgress:{}})
+  await useStore.getState().setSlipStatus(local.id,"completato")
+  await useStore.getState().flushSlipMeta(local.id)
+  assert.deepEqual(documents.get(local.id).appMeta,{dueDate:today,status:"completato",isDone:true})
+  assert.equal(useStore.getState().pendingSlipMeta[local.id],undefined)
+})
+
+test("a flagged legacy repair retries automatically, but an actual status conflict stays visible", async () => {
+  const slip = {...sheet("legacy-conflict",false),shelfId:"riparazioni",appMeta:{status:"in_corso",isDone:false}}
+  reset(slip, slip)
+  const pending = {fields:{status:"completato",isDone:true},base:{status:null,isDone:false},conflict:true}
+  useStore.setState({pendingSlipMeta:{[slip.id]:pending},pendingOrderProgress:{}})
+  assert.deepEqual(reviewSlipSync(slip,pending).meta,[])
+  const reopened = {fields:{status:"in_corso",isDone:false},base:{status:"completato",isDone:true},conflict:true}
+  assert.equal(reviewSlipSync({...slip,appMeta:{status:"bozza",isDone:false}},reopened).meta.length,1)
+  const stop = useStore.getState().subscribeToSlips()
+  try {
+    listeners.get("slips").next({docs:[{id:slip.id,data:()=>documents.get(slip.id)}]})
+    await new Promise(resolve=>setImmediate(resolve))
+    assert.equal(documents.get(slip.id).appMeta.status,"completato")
+    assert.equal(useStore.getState().pendingSlipMeta[slip.id],undefined)
+  } finally { stop() }
+})
+
+test("typing in a repair while its previous value is already online does not cause a false conflict", async () => {
+  const local = {...sheet("repair-typing",false),shelfId:"riparazioni",repairArticle:"Trapano"}
+  reset({...local,repairArticle:"Trapano 1"},local)
+  const store = useStore.getState()
+  await store.updateSlip(local.id,{repairArticle:"Trapano 1"},{persist:false})
+  const original = db.runTransaction
+  let enter, release
+  const started = new Promise(resolve=>enter=resolve)
+  const barrier = new Promise(resolve=>release=resolve)
+  db.runTransaction = async (...args) => {enter(); await barrier; return original(...args)}
+  try {
+    const save = store.saveSlip(local.id)
+    await started
+    await store.updateSlip(local.id,{repairArticle:"Trapano 12"},{persist:false})
+    release()
+    await save
+    assert.equal(useStore.getState().pendingSlipEdits[local.id].base.repairArticle,"Trapano 1")
+    await store.saveSlip(local.id)
+    assert.equal(documents.get(local.id).repairArticle,"Trapano 12")
+    assert.equal(useStore.getState().syncError,null)
+  } finally { release(); db.runTransaction=original }
 })

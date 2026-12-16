@@ -68,7 +68,7 @@ export function QuickActions({ onCreateSuccess }: { onCreateSuccess: (id: string
   const categoryButton = !isAllView && categoryActionsTarget ? createPortal(
     <Button type="button" size="sm" className="fernot-action-context-trigger" disabled={isCreating} aria-label={"+ " + triggerLabel} title={triggerLabel}
       onClick={() => { void handleCreateSlip(directOption, false, !isKnownShelf ? (activeSidebarShelfId ?? undefined) : undefined) }}>
-      {activeSidebarShelfId === repairShelfId ? <span aria-hidden="true">🔧</span> : <Plus aria-hidden="true" className="h-4 w-4"/>}<span>{triggerLabel}</span>
+      <Plus aria-hidden="true" className="h-4 w-4"/><span>{triggerLabel}</span>
     </Button>, categoryActionsTarget
   ) : null
 

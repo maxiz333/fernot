@@ -167,7 +167,7 @@ export default function LavagnaPage() {
           {/* Panel Header */}
           <div className="flex min-w-0 h-14 shrink-0 items-center justify-between gap-2 border-b border-border bg-gradient-to-r from-transparent to-secondary/30 px-3 sm:px-4">
             <div className="flex min-w-0 items-center gap-2">
-              <span className="text-lg">{activeShelf?.id === "preventivi" ? "📈" : activeShelf?.id === "note" ? "📝" : activeShelf?.icon === "package" ? "📦" : activeShelf?.icon === "users" ? "👥" : "📂"}</span>
+              <span aria-hidden="true" className="text-lg">{activeShelf?.id === repairShelfId ? "🔧" : activeShelf?.id === "preventivi" ? "📈" : activeShelf?.id === "note" ? "📝" : activeShelf?.icon === "package" ? "📦" : activeShelf?.icon === "users" ? "👥" : "📂"}</span>
               <h2 className="min-w-0 truncate text-sm font-semibold text-foreground">
                 {isSearching ? "Risultati in tutte le sezioni" : activeShelf?.name || "Tutti"}
               </h2>

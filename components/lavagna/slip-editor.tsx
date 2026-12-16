@@ -10,6 +10,7 @@ import type { CSSProperties } from "react"
 import { slipLinkPalette } from "@/lib/slip-link-colors"
 import { isRepairShelf, repairShelfId, repairLimits, repairTitle } from "@/lib/slip-repair"
 import { useStore, type Slip } from "@/lib/store"
+import { reviewSlipSync } from "@/lib/slip-sync-review"
 import { getLocalOperatorName } from "@/lib/operator-local"
 import { isValidPhoneNumber, labeledPhoneFromSlip, normalizePhoneNumber } from "@/lib/contact-utils"
 import { parseSlipNoteHints } from "@/lib/note-hints"
@@ -76,6 +77,15 @@ function categoryFor(slip: Slip, shelves: { id: string; name: string }[]): strin
   return names[slip.shelfId] ?? shelves.find((shelf) => shelf.id === slip.shelfId)?.name ?? "Foglio"
 }
 
+const reviewFieldNames = { dueDate: "Scadenza", status: "Stato", isDone: "Completata", requested: "Quantità richiesta", received: "Quantità ricevuta" }
+const reviewStatusNames: Record<string, string> = { in_corso: "In corso", completato: "Completato", bozza: "Bozza", inviato: "Inviato", accettato: "Accettato", rifiutato: "Non accettato", da_ordinare: "Da ordinare", ordinato: "Ordinato" }
+function formatReviewValue(value: string | number | boolean | null) {
+  if (value === null) return "nessun valore"
+  if (typeof value === "boolean") return value ? "sì" : "no"
+  if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)) return value.split("-").reverse().join("/")
+  return typeof value === "string" ? reviewStatusNames[value] ?? value : String(value)
+}
+
 export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: { onOpenLinked: (id: string, shelfId: string) => void; focusTitleId: string | null; onTitleFocusHandled: (id: string) => void }) {
   const {
     slips,
@@ -96,6 +106,8 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
     pendingSlipEdits,
     pendingSlipMeta,
     pendingOrderProgress,
+    allSlips,
+    resolveSlipSync,
     addSlip,
     slipLinks,
     slipLinkCaptions,
@@ -325,10 +337,17 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
   const hasConflict = !!activeSlipId && Boolean(pendingSlipMeta[activeSlipId]?.conflict || pendingOrderProgress[activeSlipId]?.conflict)
   const hasSyncProblem = Boolean(syncError || syncReadError || hasConflict)
   const saveStatusText = hasSyncProblem
-    ? hasConflict ? "Modifiche non salvate" : "Salvataggio non confermato"
+    ? hasConflict ? "Versioni diverse" : "Salvataggio non confermato"
     : isSaving ? "Salvataggio…" : hasPendingSave ? "In attesa di sincronizzazione" : "Sincronizzato"
   const saveStatusDotClass = hasSyncProblem ? "bg-destructive" : isSaving || hasPendingSave ? "bg-amber animate-pulse" : "bg-success"
   const saveStatusClass = hasSyncProblem ? "border-red-300 bg-red-50 text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200" : isSaving || hasPendingSave ? "border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-100" : "border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-200"
+  const review = activeSlipId && hasConflict ? reviewSlipSync(allSlips.find((row) => row.id === activeSlipId), pendingSlipMeta[activeSlipId], pendingOrderProgress[activeSlipId], legacyRepairShelfIds) : null
+  const [reviewMessage, setReviewMessage] = useState<{ id: string; text: string } | null>(null)
+  const applyReview = async (choice: "remote" | "local") => {
+    if (!activeSlipId || !review) return
+    const accepted = await resolveSlipSync(activeSlipId, review, choice)
+    setReviewMessage(accepted ? null : { id: activeSlipId, text: "La scelta non è stata applicata. Controlla la connessione o confronta i valori aggiornati." })
+  }
   const categoryLabel = isRepair ? "Riparazione" : activeShelf?.id === "ordini" ? "Ordine articoli" : activeShelf?.id === "clienti" ? "Contatto" : activeShelf?.id === "preventivi" ? "Preventivo" : activeShelf?.name || "Generale"
   const taskMeta = activeSlip ? slipTasks[activeSlip.id] : undefined
   const storedProgress = activeSlip ? orderProgress[activeSlip.id] ?? { requested: null, received: 0 } : { requested: null, received: 0 }
@@ -394,7 +413,7 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
   const repairBrand = activeSlip?.repairBrand ?? fieldValue(activeSlip?.content ?? "", ["Marca"])
   const repairArticle = activeSlip?.repairArticle ?? fieldValue(activeSlip?.content ?? "", ["Articolo"])
   const repairFault = activeSlip?.repairFault ?? fieldValue(activeSlip?.content ?? "", ["Guasto"])
-  const moveRepairFocus = (event: React.KeyboardEvent<HTMLInputElement>, field: "article" | "fault") => {
+  const moveRepairFocus = (event: React.KeyboardEvent<HTMLInputElement>, field: "brand" | "fault") => {
     if (event.key !== "Enter" || event.nativeEvent.isComposing || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return
     event.preventDefault()
     event.stopPropagation()
@@ -762,6 +781,15 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
       {/* Scheda: comandi compatti sopra la nota quadrettata */}
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-8 sm:py-6">
         <div className="mx-auto max-w-2xl">
+          {review && (review.meta.length > 0 || review.progress.length > 0) && <section aria-label="Confronta le versioni" className="mb-3 space-y-2 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs">
+            <p className="font-semibold">Questa scheda ha valori diversi online e su questo dispositivo.</p>
+            {[...review.meta, ...review.progress].map(({ key, local, remote }) => <p key={key}><strong>{reviewFieldNames[key]}:</strong> online {formatReviewValue(remote)} · qui {formatReviewValue(local)}</p>)}
+            <div className="flex flex-wrap gap-2">
+              <Button type="button" size="sm" variant="outline" disabled={isReadOnly || isSaving} onClick={() => void applyReview("remote")}>Tieni i dati online</Button>
+              <Button type="button" size="sm" variant="outline" disabled={isReadOnly || isSaving} onClick={() => void applyReview("local")}>Salva le modifiche di qui</Button>
+            </div>
+            {reviewMessage?.id === activeSlipId && <p role="status">{reviewMessage.text}</p>}
+          </section>}
           <div className="grid min-w-0 gap-2">
             <div className="flex min-w-0 items-center gap-2">
               <input ref={titleRef} aria-label="Titolo del foglio" type="text" value={focusTitleId === activeSlip.id && titleDefault === activeSlip.title ? "" : activeSlip.title} onChange={handleTitleChange} onBlur={() => { handleTitleBlur(); handleNoteBlur() }} readOnly={isReadOnly} placeholder={isRepair ? repairTitle : activeSlip.shelfId === "preventivi" && activeSlip.type === "preventivo" ? "Nuovo preventivo…" : activeSlip.shelfId === "ordini" ? "Nuovo ordine…" : activeSlip.shelfId === "clienti" ? "Nuovo contatto…" : activeSlip.shelfId === "note" ? "Nuova nota…" : "Nome del foglio"} className={cn("min-w-0 flex-1 border-0 bg-transparent px-0 py-2 text-2xl font-bold leading-tight text-foreground placeholder:text-muted-foreground/55 focus:outline-none focus:ring-0 sm:text-3xl", isReadOnly && "cursor-default")} />
@@ -851,16 +879,16 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
           </section>}
           {isRepair && <section aria-label="Dati della riparazione" className="fernot-paper-note mt-3 min-w-0 space-y-1 rounded-xl border border-border/80 px-3 py-3">
             <label className="grid min-w-0 grid-cols-[7ch_minmax(0,1fr)] items-center gap-2 text-base font-semibold">
-              <span>Marca:</span>
-              <Input value={repairBrand} readOnly={isReadOnly} maxLength={repairLimits.brand} onChange={(event) => changeRepair("repairBrand", event.target.value)}
-                onKeyDown={(event) => moveRepairFocus(event, "article")} onBlur={() => flushAutosave(activeSlip.id)}
-                className="h-10 min-w-0 rounded-none border-0 bg-transparent px-1 text-base font-normal shadow-none dark:bg-transparent" placeholder="Marca del prodotto" />
-            </label>
-            <label className="grid min-w-0 grid-cols-[7ch_minmax(0,1fr)] items-center gap-2 text-base font-semibold">
               <span>Articolo:</span>
               <Input data-repair-field="article" value={repairArticle} readOnly={isReadOnly} maxLength={repairLimits.article} onChange={(event) => changeRepair("repairArticle", event.target.value)}
-                onKeyDown={(event) => moveRepairFocus(event, "fault")} onBlur={() => flushAutosave(activeSlip.id)}
+                onKeyDown={(event) => moveRepairFocus(event, "brand")} onBlur={() => flushAutosave(activeSlip.id)}
                 className="h-10 min-w-0 rounded-none border-0 bg-transparent px-1 text-base font-normal shadow-none dark:bg-transparent" placeholder="Articolo o modello" />
+            </label>
+            <label className="grid min-w-0 grid-cols-[7ch_minmax(0,1fr)] items-center gap-2 text-base font-semibold">
+              <span>Marca:</span>
+              <Input data-repair-field="brand" value={repairBrand} readOnly={isReadOnly} maxLength={repairLimits.brand} onChange={(event) => changeRepair("repairBrand", event.target.value)}
+                onKeyDown={(event) => moveRepairFocus(event, "fault")} onBlur={() => flushAutosave(activeSlip.id)}
+                className="h-10 min-w-0 rounded-none border-0 bg-transparent px-1 text-base font-normal shadow-none dark:bg-transparent" placeholder="Marca del prodotto" />
             </label>
             <label className="grid min-w-0 grid-cols-[7ch_minmax(0,1fr)] items-start gap-2 text-base font-semibold">
               <span className="pt-2">Guasto:</span>

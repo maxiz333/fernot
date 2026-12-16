@@ -84,6 +84,7 @@ export function SlipList({ onSlipSelect }: SlipListProps) {
   const getWorkflowLabel = (slipId: string, shelfId: string) => {
     const status = slipStatuses[slipId]
     if (shelfId === "preventivi") return ({ bozza: "Bozza", inviato: "Inviato", accettato: "Accettato", rifiutato: "Non accettato" } as Record<string, string>)[status ?? "bozza"]
+    if (shelfId !== "ordini") return undefined
     const progress = orderProgress[slipId]
     if (progress?.requested != null && progress.received >= progress.requested) return "Ricevuto completo"
     if (status === "completato") return "Completato"
