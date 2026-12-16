@@ -350,6 +350,26 @@
   .fernot-print-note { white-space: pre-wrap; orphans: 3; widows: 3; }
 }
 
+@media print {
+  .fernot-quote-brand { display: flex; justify-content: space-between; align-items: flex-start; gap: 12pt; font-size: 8pt; line-height: 1.45; text-align: right; break-after: avoid; }
+  .fernot-quote-brand img { width: 108pt; height: 78pt; object-fit: contain; object-position: left top; }
+  .fernot-quote-brand strong { font-size: 13pt; }
+  .fernot-quote-band { height: 6pt; margin: 8pt 0 20pt; border-bottom: 5pt solid #e5bf11; border-left: 45vw solid #28323a; print-color-adjust: exact; -webkit-print-color-adjust: exact; break-after: avoid; }
+  .fernot-quote-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 10pt; break-after: avoid; }
+  .fernot-quote-heading strong { font-size: 20pt; }
+  .fernot-quote-subtitle { font-weight: 650; margin: 4pt 0 15pt; break-after: avoid; }
+  .fernot-quote-contact { border: .6pt solid #b5b9bc; padding: 8pt 10pt; margin: 0 0 18pt; break-inside: avoid; }
+  .fernot-quote-contact > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8pt; }
+  .fernot-quote-contact p { margin: 5pt 0 0; }
+  .fernot-quote-table { table-layout: fixed; width: 100%; border-collapse: collapse; margin-bottom: 17pt; font-size: 10pt; }
+  .fernot-quote-table thead { display: table-header-group; }
+  .fernot-quote-table th, .fernot-quote-table td { border: .6pt solid #b5b9bc; padding: 5pt; text-align: right; }
+  .fernot-quote-table th { background: #f0f2f3; font-weight: 700; border-bottom: 1.5pt solid #e5bf11; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .fernot-quote-table th:first-child, .fernot-quote-table td:first-child { width: 56%; text-align: left; }
+  .fernot-quote-table tr { break-inside: avoid; }
+  .fernot-quote-footer { display: flex; justify-content: space-between; gap: 10pt; margin-top: 21pt; font-size: 9pt; break-inside: avoid; }
+}
+
 /* Keep native option popups in the app's selected theme, not the OS theme. */
 select { color-scheme: light; }
 .dark select { color-scheme: dark; }

@@ -272,3 +272,34 @@ test("Italian landline prefix and numeric name are handled safely", () => {
   assert.equal(result.name, undefined)
   assert.equal(result.ambiguousContact, true)
 })
+
+test("quote rows persist without changing legacy content or contact fields", async () => {
+  const prior = { ...sheet("test", false), content: "Nota esistente" }
+  reset({ title: "Test", content: prior.content, contactEmail: "fixture@example.com" }, prior)
+  const lines = '[{"id":"riga-a","article":"Prova","quantity":"1","unitPrice":"2","totalOverride":""}]'
+  await useStore.getState().updateSlip("test", { quoteLinesJson: lines })
+  assert.deepEqual(writes, [{ quoteLinesJson: lines, updatedAt: 1 }])
+  assert.equal(documents.get("test").contactEmail, "fixture@example.com")
+  assert.equal(documents.get("test").content, "Nota esistente")
+})
+
+const { quoteTotalCents, quoteTotalInput, quoteLinePrintCells, readQuoteLines, filledQuoteLines, printQuoteDate, newQuoteLine } = require("../lib/slip-quote.ts")
+const priced = { ...newQuoteLine("a"), article: "Tubo", quantity: "2,5", unitPrice: "9,40" }
+test("Italian decimal quote totals round to cents and allow an explicit zero", () => {
+  assert.equal(quoteTotalCents(priced), 2350)
+  assert.equal(quoteTotalCents({ ...priced, quantity: "0,125", unitPrice: "0,04" }), 1)
+  assert.equal(quoteTotalCents({ ...priced, quantity: "0", unitPrice: "0.04" }), 0)
+  assert.equal(quoteTotalCents({ ...priced, totalOverride: "0" }), 0)
+  assert.equal(quoteTotalCents({ ...priced, totalOverride: "18,99" }), 1899)
+  assert.equal(quoteTotalCents({ ...priced, unitPrice: "" }), null)
+  assert.equal(quoteTotalCents({ ...priced, quantity: "1e2" }), null)
+  assert.equal(quoteTotalInput({ ...priced, totalOverride: "0" }), "23,50")
+  assert.deepEqual(quoteLinePrintCells(priced), ["Tubo", "2,5", "9,40", "23,50"])
+})
+test("legacy rows are optional, blanks don't print, date follows Europe/Rome", () => {
+  assert.deepEqual(readQuoteLines(undefined), [])
+  assert.deepEqual(readQuoteLines("invalid"), [])
+  assert.deepEqual(readQuoteLines(JSON.stringify([priced, priced, null])), [priced])
+  assert.deepEqual(filledQuoteLines([newQuoteLine("b"), priced]), [priced])
+  assert.equal(printQuoteDate(new Date("2026-12-15T23:10:00Z")), "16/12/2026")
+})

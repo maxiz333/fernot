@@ -1,6 +1,6 @@
 declare module "pdfmake/build/pdfmake" {
-  type PdfNode = {
-    text?: string
+  export type PdfNode = {
+    text?: string | Array<string | PdfNode>
     fontSize?: number
     bold?: boolean
     color?: string
@@ -14,9 +14,22 @@ declare module "pdfmake/build/pdfmake" {
     fillColor?: string
     stack?: PdfNode[]
     columns?: PdfNode[]
-    canvas?: Array<{ type: "line"; x1: number; y1: number; x2: number; y2: number; lineWidth: number; lineColor: string }>
-    layout?: "noBorders"
-    table?: { widths: Array<number | "*">; body: PdfNode[][] }
+    canvas?: Array<
+      { type: "line"; x1: number; y1: number; x2: number; y2: number; lineWidth: number; lineColor: string } |
+      { type: "polyline"; points: Array<{ x: number; y: number }>; closePath: boolean; color: string }
+    >
+    unbreakable?: boolean
+    layout?: "noBorders" | {
+      hLineColor?: (index: number) => string
+      hLineWidth?: (index: number) => number
+      vLineColor?: () => string
+      vLineWidth?: () => number
+      paddingLeft?: () => number
+      paddingRight?: () => number
+      paddingTop?: () => number
+      paddingBottom?: () => number
+    }
+    table?: { headerRows?: number; widths: Array<number | "*">; body: PdfNode[][] }
   }
   const pdfMake: {
     addVirtualFileSystem: (fonts: Record<string, string>) => void

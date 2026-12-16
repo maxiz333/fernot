@@ -8,7 +8,7 @@ import { clearLocalOperatorSession, consumeSharedOperatorLink, getLocalOperatorI
 export function OperatorGate({ onReady }: { onReady: () => void }) {
   const [operators, setOperators] = useState<LocalOperator[]>([])
   const [setup, setSetup] = useState<Array<{ name: string }>>([
-    { name: "" }, { name: "" }, { name: "" }, { name: "" },
+    { name: "Massi" }, { name: "Mati" }, { name: "papà" }, { name: "Paul" },
   ])
   const [selected, setSelected] = useState("")
   const [pin, setPin] = useState("")
