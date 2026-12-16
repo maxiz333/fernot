@@ -134,7 +134,7 @@ export function AuthGate({ onReady }: { onReady?: () => void }) {
           </div>
           <form onSubmit={(event) => { void submitOwner(event) }} className="space-y-4">
             <p className="text-sm leading-6 text-muted-foreground">
-              Solo il titolare inserisce email e password. Lo staff entra con il link di accesso, senza digitare queste credenziali.
+              Solo il titolare inserisce email e password (accesso, non registrazione). Lo staff entra con il link di accesso, senza digitare queste credenziali.
             </p>
             <label className="grid gap-1.5 text-sm font-medium">
               Email

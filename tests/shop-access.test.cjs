@@ -78,8 +78,16 @@ test("invite hash rejects short tokens and bad profiles", () => {
   })
 })
 
-test("password owner detection uses providerData", () => {
+test("password owner detection uses providerData (UI only; rules also pin email)", () => {
   assert.equal(access.isPasswordOwner({ providerData: [{ providerId: "password" }] }), true)
   assert.equal(access.isPasswordOwner({ providerData: [] }), false)
   assert.equal(access.isPasswordOwner(null), false)
+})
+
+test("firestore.rules pins owner to placeholder email and password provider", () => {
+  const rules = fs.readFileSync(path.join(root, "firestore.rules"), "utf8")
+  assert.match(rules, /function ownerEmail\(\)\s*\{\s*return 'REPLACE_WITH_OWNER_EMAIL@example\.com';/)
+  assert.match(rules, /sign_in_provider == 'password'/)
+  assert.match(rules, /request\.auth\.token\.email == ownerEmail\(\)/)
+  assert.doesNotMatch(rules, /function isOwner\(\)[\s\S]*sign_in_provider == 'password';\s*\}/)
 })
