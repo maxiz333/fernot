@@ -106,7 +106,7 @@ export function OperatorGate({ onReady }: { onReady: () => void }) {
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         <Button type="button" disabled={busy || setup.some(item => !item.name.trim())} onClick={() => void configure()} className="h-11 w-full rounded-xl">Salva i quattro profili</Button>
       </div>}
-      <p className="mt-5 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs leading-5 text-amber-900 dark:text-amber-200">La selezione profilo serve solo per attribuire le firme: non autentica l’utente e non protegge l’app o il database. I permessi Firebase restano invariati.</p>
+      <p className="mt-5 rounded-xl border border-border bg-secondary/40 p-3 text-xs leading-5 text-muted-foreground">La selezione profilo attribuisce le firme sui fogli. L’accesso al database è già protetto dall’account negozio configurato su questo dispositivo.</p>
     </section>
   </main>
 }

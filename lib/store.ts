@@ -102,7 +102,7 @@ interface StoreState {
   lastSavedAt: Date | null
   syncError: string | null
   syncReadError: string | null
-  /** Demo-only, in-memory relationships; intentionally absent from Firestore documents. */
+  /** Bidirectional link graph derived from the Firestore `slipLinks` collection. */
   slipLinks: Record<string, string[]>
   slipLinkCaptions: Record<string, Record<string, string>>
   slipTasks: Record<string, SlipTaskMeta>
@@ -154,7 +154,7 @@ interface StoreState {
   undoQuoteToOrder: (id: string) => Promise<QuoteUndoResult>
   clearQuoteUndo: (id: string) => void
   restoreSlip: (id: string) => Promise<void>
-  emptyTrash: (ids: string[]) => Promise<{ deleted: number; retained: number }>
+  emptyTrash: (ids: string[]) => Promise<{ deleted: number; retained: number; error?: string }>
   removeSlip: (id: string) => Promise<void>
   updateSlip: (
     id: string,
@@ -982,6 +982,7 @@ export const useStore = create<StoreState>()((set, get) => ({
     const allowed = new Set(get().trash.map(({ slip }) => slip.id))
     const ids = [...new Set(confirmedIds)].filter((id) => allowed.has(id))
     const deletedIds = new Set<string>()
+    const failureReasons = new Set<string>()
     for (const id of ids) {
       try {
         const [left, right] = await Promise.all([
@@ -989,7 +990,10 @@ export const useStore = create<StoreState>()((set, get) => ({
           getDocsFromServer(query(slipLinksCollection, where("rightId", "==", id))),
         ])
         const linkRefs = [...new Map([...left.docs, ...right.docs].map((snap) => [snap.id, snap.ref])).values()]
-        if (linkRefs.length > 450) continue
+        if (linkRefs.length > 450) {
+          failureReasons.add("too_many_links")
+          continue
+        }
         let deleted = false
         await runSerializedSave(id, async () => { deleted = await runTransaction(db, async (tx) => {
           const ref = doc(db, "slips", id)
@@ -1003,14 +1007,32 @@ export const useStore = create<StoreState>()((set, get) => ({
           return true
         }) })
         if (deleted) deletedIds.add(id)
-      } catch { /* Leave this sheet unchanged; the caller shows the exact partial result. */ }
+        else failureReasons.add("not_trashed")
+      } catch (error) {
+        // Leave this sheet unchanged; report why the caller could not finish.
+        const code = error && typeof error === "object" && "code" in error
+          ? String((error as { code?: string }).code).replace(/^firestore\//, "")
+          : ""
+        failureReasons.add(code === "permission-denied" ? "permission-denied" : "delete_failed")
+      }
     }
     if (deletedIds.size) set((state) => ({
       lastSavedAt: new Date(),
       trash: state.trash.filter(({ slip }) => !deletedIds.has(slip.id)),
       allSlips: state.allSlips.filter((slip) => !deletedIds.has(slip.id)),
     }))
-    return { deleted: deletedIds.size, retained: ids.length - deletedIds.size }
+    const retained = ids.length - deletedIds.size
+    let error: string | undefined
+    if (failureReasons.has("permission-denied")) {
+      error = "Eliminazione rifiutata dal database. Controlla di essere collegato con l’account del negozio."
+    } else if (failureReasons.has("too_many_links")) {
+      error = "Alcuni fogli hanno troppi collegamenti da eliminare in un’unica operazione. Riprova più tardi o contatta assistenza."
+    } else if (failureReasons.has("delete_failed")) {
+      error = "Impossibile eliminare definitivamente alcuni fogli. Controlla la connessione e riprova."
+    }
+    if (error) set({ syncError: error })
+    else if (deletedIds.size) set({ syncError: null })
+    return { deleted: deletedIds.size, retained, ...(error ? { error } : {}) }
   },
 
   updateSlip: async (id, updates, options) => {

@@ -3,6 +3,7 @@
 import { isRepairShelf, repairShelfId } from "@/lib/slip-repair"
 import { agendaSection } from "@/lib/agenda-today"
 import { useCallback, useEffect, useState } from "react"
+import { onAuthStateChanged, signOut, type User } from "firebase/auth"
 import { CustomCategoryTab } from "@/components/lavagna/custom-category-tab"
 import { AllCategoryButton } from "@/components/lavagna/all-category-button"
 import { SlipList } from "@/components/lavagna/slip-list"
@@ -15,10 +16,12 @@ import { cn } from "@/lib/utils"
 import { ChevronLeft, PanelLeftClose, PanelLeftOpen, FileText, Package, Users, FolderOpen, Sun, Moon, CalendarCheck2, CalendarDays, Trash2, UserRound, Share2, LogOut, Wrench } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { OperatorGate } from "@/components/lavagna/operator-gate"
+import { AuthGate } from "@/components/lavagna/auth-gate"
+import { auth, authReady } from "@/lib/firebase"
 import { clearLocalOperatorSession, getLocalOperatorId, getLocalOperatorName, buildSharedOperatorLink, hasPendingSharedOperatorLink } from "@/lib/operator-local"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 
 export default function LavagnaPage() {
   const { activeSlipId, shelves, activeSidebarShelfId, slips, slipTasks, trash, subscribeToSlips, isLoading, searchQuery, legacyRepairShelfIds, syncReadError, syncError } = useStore()
@@ -26,6 +29,8 @@ export default function LavagnaPage() {
   const [mobileView, setMobileView] = useState<"sidebar" | "list" | "editor">("list")
   const [desktopSlipListVisible, setDesktopSlipListVisible] = useState(true)
   const [theme, setTheme] = useState<"light" | "dark">("light")
+  const [authChecked, setAuthChecked] = useState(false)
+  const [shopUser, setShopUser] = useState<User | null>(null)
   const [operatorReady, setOperatorReady] = useState(false)
   const [syncAttempt, setSyncAttempt] = useState(0)
   const [operatorName, setOperatorName] = useState("")
@@ -33,6 +38,8 @@ export default function LavagnaPage() {
   const [profileLink, setProfileLink] = useState("")
   const [profileLinkOpen, setProfileLinkOpen] = useState(false)
   const [profileLinkMessage, setProfileLinkMessage] = useState("")
+  const [signOutBusy, setSignOutBusy] = useState(false)
+  const [signOutError, setSignOutError] = useState("")
 
   const enterWithOperator = useCallback(() => {
     if (hasPendingSharedOperatorLink()) return
@@ -41,7 +48,35 @@ export default function LavagnaPage() {
     setOperatorReady(Boolean(id))
   }, [])
 
-  useEffect(() => { enterWithOperator() }, [enterWithOperator])
+  useEffect(() => {
+    let unsubscribe = () => {}
+    let cancelled = false
+    void authReady.then(() => {
+      if (cancelled) return
+      unsubscribe = onAuthStateChanged(auth, (user) => {
+        setShopUser(user)
+        setAuthChecked(true)
+        if (!user) {
+          clearLocalOperatorSession()
+          setOperatorReady(false)
+          setOperatorName("")
+          return
+        }
+        // Restore operator session only when shop account is already persisted on this device.
+        if (hasPendingSharedOperatorLink()) {
+          setOperatorReady(false)
+          return
+        }
+        const id = getLocalOperatorId()
+        setOperatorName(getLocalOperatorName(id) ?? "Operatore")
+        setOperatorReady(Boolean(id))
+      })
+    })
+    return () => {
+      cancelled = true
+      unsubscribe()
+    }
+  }, [])
 
   useEffect(() => {
     const handleSharedProfileLink = () => {
@@ -92,22 +127,47 @@ export default function LavagnaPage() {
   }
 
   useEffect(() => {
-    if (!operatorReady) return
+    if (!shopUser || !operatorReady) return
     const unsubscribe = subscribeToSlips()
     return () => unsubscribe()
-  }, [subscribeToSlips, operatorReady, syncAttempt])
+  }, [subscribeToSlips, shopUser, operatorReady, syncAttempt])
 
   useEffect(() => {
-    if (!operatorReady) return
+    if (!shopUser || !operatorReady) return
     const retryLocalEdits = () => setSyncAttempt((value) => value + 1)
     window.addEventListener("online", retryLocalEdits)
     return () => window.removeEventListener("online", retryLocalEdits)
-  }, [operatorReady])
+  }, [shopUser, operatorReady])
 
   useEffect(() => {
     try { applyTheme(window.localStorage.getItem("fernot-theme") === "dark" ? "dark" : "light") }
     catch { applyTheme("light") }
   }, [])
+
+  const disconnectShopAccount = async () => {
+    if (signOutBusy) return
+    setSignOutError("")
+    setSignOutBusy(true)
+    try {
+      clearLocalOperatorSession()
+      setOperatorReady(false)
+      await signOut(auth)
+    } catch {
+      setSignOutError("Uscita dall’account negozio non riuscita. Riprova.")
+    } finally {
+      setSignOutBusy(false)
+    }
+  }
+
+  if (!authChecked) {
+    return (
+      <main className="flex min-h-dvh items-center justify-center bg-background p-4 text-foreground">
+        <p className="text-sm text-muted-foreground" role="status">Caricamento…</p>
+      </main>
+    )
+  }
+
+  if (!shopUser) return <AuthGate onSignedIn={() => { /* onAuthStateChanged updates shopUser */ }} />
 
   if (!operatorReady) return <OperatorGate onReady={enterWithOperator} />
 
@@ -124,7 +184,7 @@ export default function LavagnaPage() {
           <Button variant="ghost" size="icon" onClick={() => { setPanelMode("calendar"); setMobileView("list") }} className={cn("h-9 w-9 sm:h-10 sm:w-10", panelMode === "calendar" && "bg-primary/15 text-primary")} aria-label="Calendario" title="Calendario"><CalendarDays className="h-4 w-4" /><span className="sr-only">Calendario</span></Button>
           <Button variant="ghost" size="icon" onClick={() => { setPanelMode("trash"); setMobileView("list") }} className={cn("relative h-9 w-9 sm:h-10 sm:w-10", panelMode === "trash" && "bg-primary/15 text-primary")} aria-label={`Cestino, ${trash.length} fogli`} title="Cestino"><Trash2 className="h-4 w-4" /><span className="sr-only">Cestino</span>{trash.length > 0 && <span className="absolute -right-0.5 -top-0.5 min-w-4 rounded-full bg-secondary px-1 text-[9px] leading-4 text-secondary-foreground">{trash.length}</span>}</Button>
           <Button variant="ghost" size="icon" onClick={() => applyTheme(theme === "dark" ? "light" : "dark")} className="h-9 w-9 sm:h-10 sm:w-10" aria-label={`Tema ${theme === "dark" ? "scuro" : "chiaro"}; passa al tema ${theme === "dark" ? "chiaro" : "scuro"}`} title={theme === "dark" ? "Tema chiaro" : "Tema scuro"}>{theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}<span className="sr-only">{theme === "dark" ? "Tema chiaro" : "Tema scuro"}</span></Button>
-          <DropdownMenu><DropdownMenuTrigger asChild><Button variant="ghost" size="sm" className="h-9 w-max shrink-0 gap-1 px-2 sm:h-10 sm:px-3" aria-label={`Operatore attivo: ${operatorName}`} title={`Operatore (${operatorName})`}><UserRound className="h-4 w-4 shrink-0"/><span className="whitespace-nowrap text-xs">{operatorName}</span></Button></DropdownMenuTrigger><DropdownMenuContent align="end" className="w-56"><DropdownMenuItem onSelect={() => { clearLocalOperatorSession(); setOperatorReady(false) }} className="min-h-11 gap-2"><LogOut className="h-4 w-4"/>Cambia operatore</DropdownMenuItem><DropdownMenuItem onSelect={() => { try { setProfileLink(buildSharedOperatorLink()); setProfileLinkMessage(""); setProfileLinkOpen(true) } catch (error) { setProfileLinkMessage(error instanceof Error ? error.message : "Impossibile creare il link."); setProfileLinkOpen(true) } }} className="min-h-11 gap-2"><Share2 className="h-4 w-4"/>Crea link profili</DropdownMenuItem></DropdownMenuContent></DropdownMenu>
+          <DropdownMenu><DropdownMenuTrigger asChild><Button variant="ghost" size="sm" className="h-9 w-max shrink-0 gap-1 px-2 sm:h-10 sm:px-3" aria-label={`Operatore attivo: ${operatorName}`} title={`Operatore (${operatorName})`}><UserRound className="h-4 w-4 shrink-0"/><span className="whitespace-nowrap text-xs">{operatorName}</span></Button></DropdownMenuTrigger><DropdownMenuContent align="end" className="w-56"><DropdownMenuItem onSelect={() => { clearLocalOperatorSession(); setOperatorReady(false) }} className="min-h-11 gap-2"><LogOut className="h-4 w-4"/>Cambia operatore</DropdownMenuItem><DropdownMenuItem onSelect={() => { try { setProfileLink(buildSharedOperatorLink()); setProfileLinkMessage(""); setProfileLinkOpen(true) } catch (error) { setProfileLinkMessage(error instanceof Error ? error.message : "Impossibile creare il link."); setProfileLinkOpen(true) } }} className="min-h-11 gap-2"><Share2 className="h-4 w-4"/>Crea link profili</DropdownMenuItem><DropdownMenuSeparator /><DropdownMenuItem disabled={signOutBusy} onSelect={(event) => { event.preventDefault(); void disconnectShopAccount() }} className="min-h-9 text-xs text-muted-foreground focus:text-muted-foreground">Scollega account negozio…</DropdownMenuItem>{signOutError && <p role="alert" className="px-2 pb-2 text-xs text-destructive">{signOutError}</p>}</DropdownMenuContent></DropdownMenu>
           </div>
         </div>
         </div>
