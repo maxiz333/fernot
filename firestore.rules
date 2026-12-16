@@ -1,0 +1,67 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pinned owner email (lowercase). Compared case-insensitively via .lower().
+    function ownerEmail() {
+      return 'mrattazzi03@gmail.com';
+    }
+
+    // Owner = the single pinned email, verified via email-link (passwordless) sign-in.
+    // Staff devices = anonymous Auth + an existing devices/{uid} document.
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner() {
+      return isSignedIn()
+        && request.auth.token.email is string
+        && request.auth.token.email.lower() == ownerEmail()
+        && request.auth.token.email_verified == true;
+    }
+
+    function isJoinedDevice() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/devices/$(request.auth.uid));
+    }
+
+    function canAccessShop() {
+      return isOwner() || isJoinedDevice();
+    }
+
+    match /slips/{slipId} {
+      allow read, create, update, delete: if canAccessShop();
+    }
+
+    match /slipLinks/{linkId} {
+      allow read, create, update, delete: if canAccessShop();
+    }
+
+    // Staff may get a specific invite by token (needed for exists() during device join).
+    // Listing invites is forbidden so tokens cannot be harvested.
+    match /invites/{token} {
+      allow get: if isSignedIn();
+      allow list: if false;
+      allow create, delete: if isOwner();
+      allow update: if false;
+    }
+
+    match /devices/{uid} {
+      allow create: if isSignedIn()
+        && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['token', 'createdAt', 'label'])
+        && request.resource.data.token is string
+        && request.resource.data.token.size() >= 32
+        && request.resource.data.createdAt is timestamp
+        && (!('label' in request.resource.data) || request.resource.data.label is string)
+        && exists(/databases/$(database)/documents/invites/$(request.resource.data.token));
+      allow get: if isOwner() || (isSignedIn() && request.auth.uid == uid);
+      allow list: if isOwner();
+      allow delete: if isOwner() || (isSignedIn() && request.auth.uid == uid);
+      allow update: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

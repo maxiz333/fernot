@@ -29,7 +29,15 @@ export function AgendaView({ mode, onOpenSlip }: { mode: Mode; onOpenSlip: (slip
     setTrashBusy(true)
     try {
       const result = await emptyTrash(trashConfirmation)
-      setTrashResult(result.retained ? `${result.deleted} eliminati; ${result.retained} non eliminati. I fogli rimasti nel Cestino sono ancora recuperabili.` : `${result.deleted} fogli eliminati definitivamente.`)
+      if (result.error) {
+        setTrashResult(result.deleted
+          ? `${result.deleted} eliminati. ${result.error} I fogli rimasti nel Cestino sono ancora recuperabili.`
+          : result.error)
+      } else {
+        setTrashResult(result.retained
+          ? `${result.deleted} eliminati; ${result.retained} non eliminati. I fogli rimasti nel Cestino sono ancora recuperabili.`
+          : `${result.deleted} fogli eliminati definitivamente.`)
+      }
     } catch { setTrashResult("Impossibile svuotare il Cestino. Riprova quando la connessione è disponibile.") }
     finally { setTrashConfirmation(null); setTrashBusy(false) }
   }
@@ -54,7 +62,7 @@ export function AgendaView({ mode, onOpenSlip }: { mode: Mode; onOpenSlip: (slip
       <AlertDialogFooter><AlertDialogCancel disabled={trashBusy}>Annulla</AlertDialogCancel>
       <Button variant="destructive" type="button" disabled={trashBusy} onClick={() => void confirmEmptyTrash()}>{trashBusy ? "Eliminazione…" : "Elimina definitivamente"}</Button></AlertDialogFooter>
     </AlertDialogContent>
-  </AlertDialog>{trash.length ? <div className="space-y-2">{trash.map(({ slip }) => <div key={slip.id} className="flex items-center gap-2 rounded-xl border border-border bg-card p-3"><button className="min-w-0 flex-1 text-left" onClick={() => { restoreSlip(slip.id); onOpenSlip(slip) }} aria-label={`Ripristina e apri ${slip.title}`}><span className="block text-[11px] font-semibold text-primary">{label(slip)}</span><span className="block truncate text-sm font-medium">{slip.title}</span></button><Button className="min-h-10 shrink-0 gap-1 rounded-xl" variant="secondary" onClick={() => restoreSlip(slip.id)}><RotateCcw className="h-4 w-4" />Ripristina</Button></div>)}</div> : <p className="rounded-xl border border-dashed border-border p-5 text-sm text-muted-foreground">Il cestino è vuoto.</p>}</div></div>
+  </AlertDialog>{trash.length ? <div className="space-y-2">{trash.map(({ slip }) => <div key={slip.id} className="flex items-center gap-2 rounded-xl border border-border bg-card p-3"><button className="min-w-0 flex-1 text-left" onClick={() => { void (async () => { await restoreSlip(slip.id); onOpenSlip(slip) })() }} aria-label={`Ripristina e apri ${slip.title}`}><span className="block text-[11px] font-semibold text-primary">{label(slip)}</span><span className="block truncate text-sm font-medium">{slip.title}</span></button><Button className="min-h-10 shrink-0 gap-1 rounded-xl" variant="secondary" onClick={() => { void restoreSlip(slip.id) }}><RotateCcw className="h-4 w-4" />Ripristina</Button></div>)}</div> : <p className="rounded-xl border border-dashed border-border p-5 text-sm text-muted-foreground">Il cestino è vuoto.</p>}</div></div>
 
   function label(slip: Slip) { return labels[slip.shelfId] ?? shelves.find((shelf) => shelf.id === slip.shelfId)?.name ?? "Foglio" }
   const dateText = (key: string) => new Intl.DateTimeFormat("it-IT", { weekday: "long", day: "numeric", month: "long" }).format(parseKey(key))
