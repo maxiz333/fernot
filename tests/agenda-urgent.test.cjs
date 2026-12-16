@@ -296,13 +296,53 @@ test("Italian landline prefix and numeric name are handled safely", () => {
 })
 
 test("quote rows persist without changing legacy content or contact fields", async () => {
-  const prior = { ...sheet("test", false), content: "Nota esistente" }
+  const prior = { ...sheet("test", false), content: "Nota esistente", contactEmail: "fixture@example.com" }
   reset({ title: "Test", content: prior.content, contactEmail: "fixture@example.com" }, prior)
   const lines = '[{"id":"riga-a","article":"Prova","quantity":"1","unitPrice":"2","totalOverride":""}]'
   await useStore.getState().updateSlip("test", { quoteLinesJson: lines })
   assert.deepEqual(writes, [{ quoteLinesJson: lines, updatedAt: 1 }])
   assert.equal(documents.get("test").contactEmail, "fixture@example.com")
   assert.equal(documents.get("test").content, "Nota esistente")
+})
+
+test("contactEmail is saved, re-read from remote, and kept when linked contact owns it", async () => {
+  const prior = { ...sheet("quote", false), shelfId: "preventivi", type: "preventivo", content: "Nota" }
+  reset({ title: "quote", content: "Nota", shelfId: "preventivi", type: "preventivo" }, prior)
+  await useStore.getState().updateSlip("quote", { contactEmail: "cliente@esempio.it" })
+  assert.deepEqual(writes.at(-1), { contactEmail: "cliente@esempio.it", updatedAt: 1 })
+  assert.equal(useStore.getState().slips[0].contactEmail, "cliente@esempio.it")
+
+  // Simulate subscription echo with the saved email.
+  writes = []
+  const remote = { ...documents.get("quote"), contactEmail: "cliente@esempio.it", title: "quote", content: "Nota", shelfId: "preventivi", type: "preventivo", isUrgent: false }
+  documents.set("quote", remote)
+  useStore.setState({
+    slips: [{ ...prior, contactEmail: "cliente@esempio.it" }],
+    allSlips: [{ ...prior, contactEmail: "cliente@esempio.it" }],
+    pendingSlipEdits: {},
+  })
+  assert.equal(useStore.getState().slips[0].contactEmail, "cliente@esempio.it")
+
+  // Editing the linked contact's email does not invent a practice override field.
+  const contact = { ...sheet("contact", false), shelfId: "clienti", type: "contatto", contactEmail: "vecchia@esempio.it" }
+  documents.set("contact", { title: "contact", content: "", shelfId: "clienti", type: "contatto", contactEmail: "vecchia@esempio.it", isUrgent: false })
+  useStore.setState({
+    slips: [{ ...prior, contactEmail: null }, contact],
+    allSlips: [{ ...prior, contactEmail: null }, contact],
+    pendingSlipEdits: {},
+    slipLinks: { quote: ["contact"], contact: ["quote"] },
+    draftContactInfo: { quote: { name: "Mario", phone: "3331234567", nameEdited: false, phoneEdited: false, contactId: "contact" } },
+  })
+  await useStore.getState().updateSlip("contact", { contactEmail: "nuova@esempio.it" })
+  assert.equal(useStore.getState().slips.find((s) => s.id === "contact")?.contactEmail, "nuova@esempio.it")
+  assert.equal(useStore.getState().slips.find((s) => s.id === "quote")?.contactEmail, null)
+})
+
+test("firestore.rules allow slip updates without a field whitelist (contactEmail ok)", () => {
+  const rules = fs.readFileSync(path.join(root, "firestore.rules"), "utf8")
+  const slipsBlock = rules.match(/match \/slips\/\{slipId\} \{[^}]+\}/)?.[0] ?? ""
+  assert.match(slipsBlock, /allow read, create, update, delete: if canAccessShop\(\)/)
+  assert.doesNotMatch(slipsBlock, /hasOnly\(/)
 })
 
 const { quoteTotalCents, quoteTotalInput, quoteLinePrintCells, readQuoteLines, filledQuoteLines, printQuoteDate, newQuoteLine } = require("../lib/slip-quote.ts")

@@ -32,6 +32,7 @@ export interface Slip {
   createdAt: Date
   updatedAt: Date
   quoteLinesJson?: string
+  contactEmail?: string | null
   repairBrand?: string | null
   repairArticle?: string | null
   repairFault?: string | null
@@ -158,7 +159,7 @@ interface StoreState {
   removeSlip: (id: string) => Promise<void>
   updateSlip: (
     id: string,
-    updates: Partial<Pick<Slip, "title" | "content" | "isUrgent" | "shelfId" | "type" | "quoteLinesJson" | "repairBrand" | "repairArticle" | "repairFault" | "contactNameOverride" | "contactPhoneOverride">>,
+    updates: Partial<Pick<Slip, "title" | "content" | "isUrgent" | "shelfId" | "type" | "quoteLinesJson" | "contactEmail" | "repairBrand" | "repairArticle" | "repairFault" | "contactNameOverride" | "contactPhoneOverride">>,
     options?: { persist?: boolean }
   ) => Promise<void>
   saveSlip: (id: string) => Promise<void>
@@ -214,7 +215,7 @@ const slipLinksCollection = collection(db, "slipLinks")
 const encodeDocPart = (id: string) => encodeURIComponent(id).replace(/[!'()*]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`)
 const linkDocId = (left: string, right: string) => [left, right].sort().map(encodeDocPart).join("!")
 const metaFromData = (data: Record<string, unknown>) => (data.appMeta && typeof data.appMeta === "object" ? data.appMeta as Record<string, unknown> : {})
-const persistedSlipFields = ["title", "content", "shelfId", "type", "isUrgent", "quoteLinesJson", "repairBrand", "repairArticle", "repairFault", "contactNameOverride", "contactPhoneOverride"] as const
+const persistedSlipFields = ["title", "content", "shelfId", "type", "isUrgent", "quoteLinesJson", "contactEmail", "repairBrand", "repairArticle", "repairFault", "contactNameOverride", "contactPhoneOverride"] as const
 type PersistedSlipField = typeof persistedSlipFields[number]
 type EditableSlipFields = Partial<Pick<Slip, PersistedSlipField>>
 // Compare legacy sheets using the same defaults shown by the live subscription.
@@ -225,6 +226,7 @@ const readEditableSlipFields = (data: Record<string, unknown>): Pick<Slip, Persi
   type: data.type === "contatto" || data.type === "preventivo" || data.type === "vuoto" ? data.type : "vuoto",
   isUrgent: Boolean(data.isUrgent),
   quoteLinesJson: typeof data.quoteLinesJson === "string" ? data.quoteLinesJson : "",
+  contactEmail: typeof data.contactEmail === "string" ? data.contactEmail.trim().slice(0, 254) : null,
   repairBrand: typeof data.repairBrand === "string" ? data.repairBrand.slice(0, repairLimits.brand) : null,
   repairArticle: typeof data.repairArticle === "string" ? data.repairArticle.slice(0, repairLimits.article) : null,
   repairFault: typeof data.repairFault === "string" ? data.repairFault.slice(0, repairLimits.fault) : null,
@@ -1191,7 +1193,7 @@ export const useStore = create<StoreState>()((set, get) => ({
     if (queryText) {
       const normalizedPhoneQuery = queryText.replace(/\D/g, "")
       filtered = filtered.filter(
-        (s) => s.title.toLocaleLowerCase("it").includes(queryText) || s.content.toLocaleLowerCase("it").includes(queryText) || [s.repairBrand, s.repairArticle, s.repairFault].some((value) => value?.toLocaleLowerCase("it").includes(queryText)) || s.contactNameOverride?.toLocaleLowerCase("it").includes(queryText) || (normalizedPhoneQuery.length >= 3 && (s.content.replace(/\D/g, "").includes(normalizedPhoneQuery) || s.contactPhoneOverride?.replace(/\D/g, "").includes(normalizedPhoneQuery)))
+        (s) => s.title.toLocaleLowerCase("it").includes(queryText) || s.content.toLocaleLowerCase("it").includes(queryText) || s.contactEmail?.toLocaleLowerCase("it").includes(queryText) || [s.repairBrand, s.repairArticle, s.repairFault].some((value) => value?.toLocaleLowerCase("it").includes(queryText)) || s.contactNameOverride?.toLocaleLowerCase("it").includes(queryText) || (normalizedPhoneQuery.length >= 3 && (s.content.replace(/\D/g, "").includes(normalizedPhoneQuery) || s.contactPhoneOverride?.replace(/\D/g, "").includes(normalizedPhoneQuery)))
       )
     } else if (activeSidebarShelfId === "preventivi") {
       filtered = filtered.filter((s) => s.shelfId === "preventivi" && s.type === "preventivo")

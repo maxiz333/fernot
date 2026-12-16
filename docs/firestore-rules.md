@@ -13,6 +13,8 @@ Rules file: `firestore.rules` (deploy manually after the app is live).
 
 Everyone else is denied by default.
 
+`slips` / `slipLinks` have **no field whitelist**: owner and joined staff can write any slip fields used by the app (including `contactEmail`).
+
 ## Hardening (Firebase Console) — go-live checklist
 
 Do these in order before relying on rules:
