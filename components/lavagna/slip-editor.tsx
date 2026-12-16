@@ -335,13 +335,15 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
     || pendingOrderProgress[activeSlipId]
   )
   const hasConflict = !!activeSlipId && Boolean(pendingSlipMeta[activeSlipId]?.conflict || pendingOrderProgress[activeSlipId]?.conflict)
-  const hasSyncProblem = Boolean(syncError || syncReadError || hasConflict)
-  const saveStatusText = hasSyncProblem
-    ? hasConflict ? "Versioni diverse" : "Salvataggio non confermato"
-    : isSaving ? "Salvataggio…" : hasPendingSave ? "In attesa di sincronizzazione" : "Sincronizzato"
-  const saveStatusDotClass = hasSyncProblem ? "bg-destructive" : isSaving || hasPendingSave ? "bg-amber animate-pulse" : "bg-success"
-  const saveStatusClass = hasSyncProblem ? "border-red-300 bg-red-50 text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200" : isSaving || hasPendingSave ? "border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-100" : "border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-200"
   const review = activeSlipId && hasConflict ? reviewSlipSync(allSlips.find((row) => row.id === activeSlipId), pendingSlipMeta[activeSlipId], pendingOrderProgress[activeSlipId], legacyRepairShelfIds) : null
+  const repairDateReview = isRepair && review?.meta.length === 1 && review.meta[0].key === "dueDate" && review.progress.length === 0 ? review.meta[0] : null
+  const hasSyncProblem = Boolean(syncError || syncReadError || (hasConflict && !repairDateReview))
+  const awaitingSave = isSaving || hasPendingSave
+  const saveStatusText = hasSyncProblem
+    ? hasConflict && !repairDateReview ? "Versioni diverse" : "Salvataggio non confermato"
+    : repairDateReview ? "Conferma la data" : isSaving ? "Salvataggio…" : hasPendingSave ? "In attesa di sincronizzazione" : "Sincronizzato"
+  const saveStatusDotClass = hasSyncProblem ? "bg-destructive" : awaitingSave ? "bg-amber animate-pulse" : "bg-success"
+  const saveStatusClass = hasSyncProblem ? "border-red-300 bg-red-50 text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200" : awaitingSave ? "border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-100" : "border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-200"
   const [reviewMessage, setReviewMessage] = useState<{ id: string; text: string } | null>(null)
   const applyReview = async (choice: "remote" | "local") => {
     if (!activeSlipId || !review) return
@@ -368,21 +370,22 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
   const changeCalendarDate = (date: Date | null) => {
     if (!activeSlipId || isReadOnly) return
     const key = date ? [date.getFullYear(), String(date.getMonth() + 1).padStart(2, "0"), String(date.getDate()).padStart(2, "0")].join("-") : null
-    void setSlipDueDate(activeSlipId, key)
+    void setSlipDueDate(activeSlipId, key, repairDateReview ? { online: typeof repairDateReview.remote === "string" ? repairDateReview.remote : null } : undefined)
     queueMetaAutosave(activeSlipId)
     setCalendarSlipId(null)
   }
   const calendarControl = activeSlip ? (
               <Popover key={activeSlip.id} open={calendarSlipId === activeSlip.id} onOpenChange={(open) => setCalendarSlipId(open ? activeSlip.id : null)}>
                 <PopoverTrigger asChild>
-                  <button type="button" className={cn("fernot-compact-date-wrap", isReadOnly && "opacity-50")} disabled={isReadOnly} aria-label="Scadenza o promemoria" title="Scadenza / promemoria">
+                  <button type="button" className={cn("fernot-compact-date-wrap", isReadOnly && "opacity-50", repairDateReview && "ring-1 ring-amber-500")} disabled={isReadOnly} aria-label={repairDateReview ? "Scadenza da confermare" : "Scadenza o promemoria"} title="Scadenza / promemoria">
                     <span aria-hidden="true">📅</span>
                     {taskMeta?.dueDate && <time dateTime={taskMeta.dueDate}>{taskMeta.dueDate.slice(8, 10)}/{taskMeta.dueDate.slice(5, 7)}/{taskMeta.dueDate.slice(2, 4)}</time>}
                   </button>
                 </PopoverTrigger>
                 <PopoverContent align="end" aria-label="Calendario scadenza" className="w-auto max-w-[calc(100vw-1rem)] p-1">
-                  <Calendar mode="single" locale={it} defaultMonth={selectedCalendarDate} selected={selectedCalendarDate} onSelect={(date) => changeCalendarDate(date ?? null)} />
-                  {taskMeta?.dueDate && <Button type="button" variant="ghost" size="sm" className="w-full" onClick={() => changeCalendarDate(null)}>Rimuovi data</Button>}
+                  {repairDateReview && <p className="max-w-72 px-3 py-2 text-xs">Scadenza online: {formatReviewValue(repairDateReview.remote)}. Su questo dispositivo: {formatReviewValue(repairDateReview.local)}. Tocca la data che vuoi tenere.</p>}
+                  <Calendar mode="single" locale={it} defaultMonth={selectedCalendarDate} selected={repairDateReview ? undefined : selectedCalendarDate} onSelect={(date) => changeCalendarDate(date ?? null)} />
+                  {(taskMeta?.dueDate || repairDateReview?.remote) && <Button type="button" variant="ghost" size="sm" className="w-full" onClick={() => changeCalendarDate(null)}>Rimuovi data</Button>}
                 </PopoverContent>
               </Popover>
   ) : null
@@ -781,7 +784,7 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
       {/* Scheda: comandi compatti sopra la nota quadrettata */}
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-8 sm:py-6">
         <div className="mx-auto max-w-2xl">
-          {review && (review.meta.length > 0 || review.progress.length > 0) && <section aria-label="Confronta le versioni" className="mb-3 space-y-2 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs">
+          {review && !repairDateReview && (review.meta.length > 0 || review.progress.length > 0) && <section aria-label="Confronta le versioni" className="mb-3 space-y-2 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs">
             <p className="font-semibold">Questa scheda ha valori diversi online e su questo dispositivo.</p>
             {[...review.meta, ...review.progress].map(({ key, local, remote }) => <p key={key}><strong>{reviewFieldNames[key]}:</strong> online {formatReviewValue(remote)} · qui {formatReviewValue(local)}</p>)}
             <div className="flex flex-wrap gap-2">

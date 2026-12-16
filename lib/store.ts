@@ -136,13 +136,13 @@ interface StoreState {
   linkSlipsTogether: (ids: string[]) => Promise<void>
   unlinkSlips: (leftId: string, rightId: string) => Promise<void>
   labelSlipLink: (leftId: string, rightId: string, leftCaption: string, rightCaption: string) => Promise<void>
-  setSlipDueDate: (id: string, dueDate: string | null) => Promise<void>
+  setSlipDueDate: (id: string, dueDate: string | null, confirmedRepairDate?: { online: string | null }) => Promise<void>
   setSlipStatus: (id: string, status: SlipStatus) => Promise<void>
   flushSlipMeta: (id: string) => Promise<void>
   retrySlipMeta: () => void
   resolveSlipSync: (id: string, shown: SlipSyncReview, choice: "remote" | "local") => Promise<boolean>
   toggleSlipDone: (id: string) => Promise<void>
-  queueSlipMeta: (id: string, changes: PendingSlipMetaFields) => void
+  queueSlipMeta: (id: string, changes: PendingSlipMetaFields, confirmedRepairDate?: { online: string | null }) => void
   setOrderProgress: (id: string, progress: Partial<OrderProgress>) => Promise<void>
   retryOrderProgress: () => void
   setStructuredQuantity: (id: string, quantity: string) => Promise<void>
@@ -697,16 +697,21 @@ export const useStore = create<StoreState>()((set, get) => ({
     catch { set({ syncError: "Impossibile aggiornare il collegamento." }) }
   },
 
-  setSlipDueDate: async (id, dueDate) => { get().queueSlipMeta(id, { dueDate }) },
+  setSlipDueDate: async (id, dueDate, confirmedRepairDate) => { get().queueSlipMeta(id, { dueDate }, confirmedRepairDate) },
 
-  queueSlipMeta: (id, changes) => {
+  queueSlipMeta: (id, changes, confirmedRepairDate) => {
     const baseline = get().allSlips.find((slip) => slip.id === id)
     if (!baseline) { set({ syncError: "Il foglio non è sincronizzato: la modifica resta in attesa su questo dispositivo." }); return }
     const meta = baseline.appMeta ?? {}
     set((state) => {
       const prior = state.pendingSlipMeta[id]
+      if (confirmedRepairDate) {
+        if (!isRepairShelf(baseline.shelfId, state.legacyRepairShelfIds) || saveQueues.has(id) || baseline.appMeta?.trashedAt) return {}
+        const review = reviewSlipSync(baseline, prior, state.pendingOrderProgress[id], state.legacyRepairShelfIds)
+        if (review.progress.length || review.meta.length !== 1 || review.meta[0].key !== "dueDate" || review.meta[0].remote !== confirmedRepairDate.online) return {}
+      }
       const fields = { ...(prior?.fields ?? {}), ...changes }
-      const base = { ...(prior?.base ?? {}) }
+      const base = { ...(prior?.base ?? {}), ...(confirmedRepairDate ? { dueDate: confirmedRepairDate.online } : {}) }
       for (const key of Object.keys(changes) as (keyof PendingSlipMetaFields)[]) {
         if (!(key in base)) {
           const value = key === "status" ? ((meta.status as SlipStatus | undefined) ?? null)

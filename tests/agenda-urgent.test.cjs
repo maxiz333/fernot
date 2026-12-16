@@ -717,3 +717,34 @@ test("typing in a repair while its previous value is already online does not cau
     assert.equal(useStore.getState().syncError,null)
   } finally { release(); db.runTransaction=original }
 })
+
+test("repair date conflict stays pending until an explicit calendar choice", async () => {
+  const localDate = "2026-12-16", onlineDate = "2026-12-17"
+  const repair = {...sheet("repair-calendar-conflict",false),shelfId:"riparazioni",appMeta:{dueDate:onlineDate,status:"in_corso",isDone:false}}
+  reset(repair, repair)
+  const pending = {fields:{dueDate:localDate},base:{dueDate:null},conflict:true}
+  useStore.setState({pendingSlipMeta:{[repair.id]:pending},pendingOrderProgress:{}})
+  const store = useStore.getState()
+  await store.flushSlipMeta(repair.id)
+  assert.equal(writes.length,0)
+  await store.setSlipDueDate(repair.id, localDate, {online:"2026-12-18"})
+  assert.equal(useStore.getState().pendingSlipMeta[repair.id],pending)
+  await store.setSlipDueDate(repair.id, localDate, {online:onlineDate})
+  await store.flushSlipMeta(repair.id)
+  assert.deepEqual(documents.get(repair.id).appMeta,{dueDate:localDate,status:"in_corso",isDone:false})
+  assert.equal(useStore.getState().pendingSlipMeta[repair.id],undefined)
+  assert.equal(useStore.getState().syncError,null)
+})
+
+test("a repair calendar choice won't overwrite a date changed again on the server", async () => {
+  const shownDate = "2026-12-17", newerDate = "2026-12-18", selectedDate = "2026-12-16"
+  const repair = {...sheet("repair-newer-date",false),shelfId:"riparazioni",appMeta:{dueDate:shownDate}}
+  reset({...repair, appMeta:{dueDate:newerDate}}, repair)
+  useStore.setState({pendingSlipMeta:{[repair.id]:{fields:{dueDate:selectedDate},base:{dueDate:null},conflict:true}},pendingOrderProgress:{}})
+  const store = useStore.getState()
+  await store.setSlipDueDate(repair.id, selectedDate, {online:shownDate})
+  await store.flushSlipMeta(repair.id)
+  assert.equal(documents.get(repair.id).appMeta.dueDate,newerDate)
+  assert.equal(useStore.getState().pendingSlipMeta[repair.id].fields.dueDate,selectedDate)
+  assert.equal(useStore.getState().pendingSlipMeta[repair.id].conflict,true)
+})
