@@ -77,7 +77,7 @@ export function SlipPrintButton(fields: SlipPrintFields) {
   ].filter(Boolean).join("\n")
 
   const start = () => {
-    if (!fields.quote && !isAppleMobile()) { window.print(); return }
+    if (!fields.quote && !fields.repair && !isAppleMobile()) { window.print(); return }
     setPdf(null)
     setError("")
     setJob(fields)

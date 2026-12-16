@@ -2,8 +2,9 @@
 
 import { useEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
+import { repairShelfId, repairTitle } from "@/lib/slip-repair"
 import { useStore } from "@/lib/store"
-import { FileText, Plus, ShoppingBasket, UserRound } from "lucide-react"
+import { FileText, Plus, ShoppingBasket, UserRound, Wrench } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -18,6 +19,7 @@ const quickCreateOptions = [
   { id: "preventivo", label: "Preventivo", icon: FileText, shelfId: "preventivi", type: "preventivo" as const, title: "Nuovo Preventivo", content: "" },
   { id: "ordine", label: "Ordine articoli", icon: ShoppingBasket, shelfId: "ordini", type: "vuoto" as const, title: "Nuovo Ordine Articoli", content: "Ordine:\nCodice/misura:\nQuantità:\nFornitore:\nNote:" },
   { id: "vuoto", label: "Foglio Vuoto", icon: Plus, shelfId: "note", type: "vuoto" as const, title: "Nuovo Foglio", content: "" },
+  { id: "riparazione", label: "Riparazioni", icon: Wrench, shelfId: repairShelfId, type: "vuoto" as const, title: repairTitle, content: "" },
 ]
 
 export function QuickActions({ onCreateSuccess }: { onCreateSuccess: (id: string, shelfId: string) => void }) {
@@ -33,15 +35,15 @@ export function QuickActions({ onCreateSuccess }: { onCreateSuccess: (id: string
   }, [])
 
   const isAllView = activeSidebarShelfId === null
-  const isKnownShelf = ["preventivi", "ordini", "clienti", "note"].includes(activeSidebarShelfId ?? "")
+  const isKnownShelf = ["preventivi", "ordini", "clienti", "note", repairShelfId].includes(activeSidebarShelfId ?? "")
   const triggerLabel = activeSidebarShelfId === "preventivi" ? "Nuovo preventivo"
     : activeSidebarShelfId === "ordini" ? "Nuovo ordine"
       : activeSidebarShelfId === "clienti" ? "Nuovo contatto"
-        : activeSidebarShelfId === "note" ? "Nuova nota" : "Nuovo foglio"
+        : activeSidebarShelfId === "note" ? "Nuova nota" : activeSidebarShelfId === repairShelfId ? repairTitle : "Nuovo foglio"
   const directOption = activeSidebarShelfId === "preventivi" ? quickCreateOptions[1]
     : activeSidebarShelfId === "ordini" ? quickCreateOptions[2]
       : activeSidebarShelfId === "clienti" ? quickCreateOptions[0]
-        : quickCreateOptions[3]
+        : activeSidebarShelfId === repairShelfId ? quickCreateOptions[4] : quickCreateOptions[3]
 
   const handleCreateSlip = async (option: (typeof quickCreateOptions)[number], fromMenu = false, shelfOverride?: string) => {
     if (isCreating) return
@@ -88,7 +90,7 @@ export function QuickActions({ onCreateSuccess }: { onCreateSuccess: (id: string
                 <span className={option.id === "ordine" ? "flex h-9 w-9 items-center justify-center rounded-xl bg-sky/15 text-sky" : option.id === "contatto" ? "flex h-9 w-9 items-center justify-center rounded-xl bg-accent/15 text-accent" : "flex h-9 w-9 items-center justify-center rounded-xl bg-primary/10 text-primary"}>
                   {option.id === "preventivo" ? <span aria-hidden="true" className="text-sm">📈</span> : option.id === "vuoto" ? <span aria-hidden="true" className="text-sm">📝</span> : <option.icon className="h-4 w-4"/>}
                 </span>
-                <span className="min-w-0"><span className="block font-semibold">{option.label}</span><span className="block text-[11px] text-muted-foreground">{option.id === "contatto" ? "Contatti" : option.id === "preventivo" ? "Preventivi" : option.id === "ordine" ? "Ordini Articoli" : "Note"}</span></span>
+                <span className="min-w-0"><span className="block font-semibold">{option.label}</span><span className="block text-[11px] text-muted-foreground">{option.id === "contatto" ? "Contatti" : option.id === "preventivo" ? "Preventivi" : option.id === "ordine" ? "Ordini Articoli" : option.id === "riparazione" ? "Ricevuta e dati del prodotto" : "Note"}</span></span>
               </DropdownMenuItem>
             ))}
           </DropdownMenuContent>

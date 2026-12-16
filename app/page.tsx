@@ -1,7 +1,9 @@
 "use client"
 
+import { isRepairShelf, repairShelfId } from "@/lib/slip-repair"
 import { agendaSection } from "@/lib/agenda-today"
 import { useCallback, useEffect, useState } from "react"
+import { CustomCategoryTab } from "@/components/lavagna/custom-category-tab"
 import { AllCategoryButton } from "@/components/lavagna/all-category-button"
 import { SlipList } from "@/components/lavagna/slip-list"
 import { SlipEditor } from "@/components/lavagna/slip-editor"
@@ -10,7 +12,7 @@ import { AgendaView } from "@/components/lavagna/agenda-view"
 import { SearchBar } from "@/components/lavagna/search-bar"
 import { useStore, isWorkflowClosed } from "@/lib/store"
 import { cn } from "@/lib/utils"
-import { ChevronLeft, PanelLeftClose, PanelLeftOpen, FileText, Package, Users, FolderOpen, Sun, Moon, CalendarCheck2, CalendarDays, Trash2, UserRound, Share2, LogOut } from "lucide-react"
+import { ChevronLeft, PanelLeftClose, PanelLeftOpen, FileText, Package, Users, FolderOpen, Sun, Moon, CalendarCheck2, CalendarDays, Trash2, UserRound, Share2, LogOut, Wrench } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { OperatorGate } from "@/components/lavagna/operator-gate"
 import { clearLocalOperatorSession, getLocalOperatorId, getLocalOperatorName, buildSharedOperatorLink, hasPendingSharedOperatorLink } from "@/lib/operator-local"
@@ -19,7 +21,7 @@ import { Input } from "@/components/ui/input"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 
 export default function LavagnaPage() {
-  const { activeSlipId, shelves, activeSidebarShelfId, slips, slipTasks, trash, subscribeToSlips, isLoading, searchQuery } = useStore()
+  const { activeSlipId, shelves, activeSidebarShelfId, slips, slipTasks, trash, subscribeToSlips, isLoading, searchQuery, legacyRepairShelfIds } = useStore()
   const [panelMode, setPanelMode] = useState<"board" | "today" | "calendar" | "trash">("board")
   const [mobileView, setMobileView] = useState<"sidebar" | "list" | "editor">("list")
   const [desktopSlipListVisible, setDesktopSlipListVisible] = useState(true)
@@ -64,8 +66,8 @@ export default function LavagnaPage() {
     setMobileView("list")
     setDesktopSlipListVisible(true)
   }
-  const shelfIcon = (icon?: string) => icon === "file-text" ? FileText : icon === "package" ? Package : icon === "users" ? Users : icon === "sticky-note" ? FileText : FolderOpen
-  const allCount = slips.filter((slip) => (["preventivi", "ordini", "note"].includes(slip.shelfId) || slip.shelfId.startsWith("shelf-")) && !isWorkflowClosed(slip, useStore.getState().slipStatuses, useStore.getState().orderProgress)).length
+  const shelfIcon = (icon?: string) => icon === "file-text" ? FileText : icon === "package" ? Package : icon === "users" ? Users : icon === "sticky-note" ? FileText : icon === "wrench" ? Wrench : FolderOpen
+  const allCount = slips.filter((slip) => (["preventivi", "ordini", "note", repairShelfId].includes(slip.shelfId) || slip.shelfId.startsWith("shelf-")) && !isWorkflowClosed(slip, useStore.getState().slipStatuses, useStore.getState().orderProgress)).length
   useEffect(() => {
     const reload = () => useStore.getState().loadCustomShelves()
     reload()
@@ -81,7 +83,7 @@ export default function LavagnaPage() {
 
   const openSlipInShelf = (id: string, shelfId: string) => {
     setFocusTitleId(null)
-    useStore.getState().setActiveSidebarShelf(shelfId)
+    useStore.getState().setActiveSidebarShelf(isRepairShelf(shelfId, legacyRepairShelfIds) ? repairShelfId : shelfId)
     useStore.getState().setActiveSlip(id)
     setPanelMode("board")
     setDesktopSlipListVisible(true)
@@ -136,7 +138,14 @@ export default function LavagnaPage() {
             if (id) window.requestAnimationFrame(() => document.getElementById(`fernot-tab-${id}`)?.scrollIntoView({block:"nearest",inline:"nearest"}))
             return id
           }} />
-        {shelves.map((shelf) => { const Icon = shelfIcon(shelf.icon); const count = slips.filter((slip) => (shelf.id === "preventivi" ? slip.shelfId === "preventivi" && slip.type === "preventivo" : shelf.id === "note" ? slip.shelfId === "note" || (slip.shelfId === "preventivi" && slip.type === "vuoto") : slip.shelfId === shelf.id) && !isWorkflowClosed(slip, useStore.getState().slipStatuses, useStore.getState().orderProgress)).length; const selected = activeSidebarShelfId === shelf.id; return <Button key={shelf.id} id={`fernot-tab-${shelf.id}`} size="sm" variant={selected ? "default" : "outline"} onClick={() => chooseShelf(shelf.id)} className="category-nav-button h-9 shrink-0 gap-1.5 rounded-xl px-2.5 sm:gap-2 sm:px-3">{shelf.id === "preventivi" || shelf.id === "note" ? <span aria-hidden="true" className="text-sm leading-none">{shelf.id === "preventivi" ? "📈" : "📝"}</span> : <Icon className="h-4 w-4" />}<span>{shelf.name}</span><span className="rounded-full border border-border bg-secondary px-1.5 text-[10px] font-semibold text-secondary-foreground">{count}</span></Button> })}
+        {shelves.map((shelf) => { const Icon = shelfIcon(shelf.icon); const count = slips.filter((slip) => (shelf.id === "preventivi" ? slip.shelfId === "preventivi" && slip.type === "preventivo" : shelf.id === "note" ? slip.shelfId === "note" || (slip.shelfId === "preventivi" && slip.type === "vuoto") : shelf.id === repairShelfId ? isRepairShelf(slip.shelfId, legacyRepairShelfIds) : slip.shelfId === shelf.id) && !isWorkflowClosed(slip, useStore.getState().slipStatuses, useStore.getState().orderProgress)).length; const selected = activeSidebarShelfId === shelf.id;
+          const onSelect = () => chooseShelf(shelf.id)
+          const items = <>{shelf.id === "preventivi" || shelf.id === "note" ? <span aria-hidden="true" className="text-sm leading-none">{shelf.id === "preventivi" ? "📈" : "📝"}</span> : <Icon className="h-4 w-4" />}<span>{shelf.name}</span><span className="rounded-full border border-border bg-secondary px-1.5 text-[10px] font-semibold text-secondary-foreground">{count}</span></>
+          return shelf.id.startsWith("shelf-")
+            ? <CustomCategoryTab key={shelf.id} id={shelf.id} name={shelf.name} selected={selected} onSelect={onSelect}>{items}</CustomCategoryTab>
+            : <Button key={shelf.id} id={`fernot-tab-${shelf.id}`} size="sm" variant={selected ? "default" : "outline"} onClick={onSelect}
+                className="category-nav-button h-9 shrink-0 gap-1.5 rounded-xl px-2.5 sm:gap-2 sm:px-3">{items}</Button>
+        })}
         </div>
       </nav>
 
@@ -161,7 +170,7 @@ export default function LavagnaPage() {
               {isLoading && <span className="text-[10px] text-muted-foreground">Caricamento...</span>}
             </div>
             <div id="fernot-list-actions" className="flex shrink-0 items-center gap-1.5">
-            {activeSlipId && !["preventivi", "ordini", "clienti", "note"].includes(activeSidebarShelfId ?? "") && (
+            {activeSlipId && !["preventivi", "ordini", "clienti", "note", repairShelfId].includes(activeSidebarShelfId ?? "") && (
               <Button
                 variant="ghost"
                 size="sm"

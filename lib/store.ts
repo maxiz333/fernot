@@ -3,6 +3,9 @@ import {
   addDoc,
   collection,
   doc,
+  getDocsFromServer,
+  limit,
+  where,
   onSnapshot,
   orderBy,
   query,
@@ -13,6 +16,7 @@ import {
   type Unsubscribe,
 } from "firebase/firestore"
 import { db } from "@/lib/firebase"
+import { isRepairShelf, repairShelfId, repairLimits } from "@/lib/slip-repair"
 import { getLocalOperatorId } from "@/lib/operator-local"
 
 export type SlipType = "vuoto" | "contatto" | "preventivo"
@@ -27,6 +31,9 @@ export interface Slip {
   createdAt: Date
   updatedAt: Date
   quoteLinesJson?: string
+  repairBrand?: string | null
+  repairArticle?: string | null
+  repairFault?: string | null
   appMeta?: Record<string, unknown>
   createdByOperatorId?: string
   transformedByOperatorId?: string
@@ -80,6 +87,7 @@ export interface TrashedSlip { slip: Slip; linkedIds: string[]; linkCaptions?: R
 
 interface StoreState {
   shelves: Shelf[]
+  legacyRepairShelfIds: string[]
   slips: Slip[]
   activeSlipId: string | null
   activeSidebarShelfId: string | null
@@ -108,7 +116,7 @@ interface StoreState {
   // Actions
   loadCustomShelves: () => void
   addShelf: (name: string, icon?: string) => string | null
-  removeShelf: (id: string) => void
+  removeShelf: (id: string) => Promise<"removed" | "not-empty" | "unavailable">
   renameShelf: (id: string, name: string) => void
 
   subscribeToSlips: () => Unsubscribe
@@ -143,7 +151,7 @@ interface StoreState {
   removeSlip: (id: string) => Promise<void>
   updateSlip: (
     id: string,
-    updates: Partial<Pick<Slip, "title" | "content" | "isUrgent" | "shelfId" | "type" | "quoteLinesJson">>,
+    updates: Partial<Pick<Slip, "title" | "content" | "isUrgent" | "shelfId" | "type" | "quoteLinesJson" | "repairBrand" | "repairArticle" | "repairFault">>,
     options?: { persist?: boolean }
   ) => Promise<void>
   saveSlip: (id: string) => Promise<void>
@@ -163,6 +171,7 @@ const defaultShelves: Shelf[] = [
   { id: "ordini", name: "Ordini Articoli", icon: "package" },
   { id: "clienti", name: "Contatti", icon: "users" },
   { id: "note", name: "Note", icon: "sticky-note" },
+  { id: repairShelfId, name: "Riparazioni", icon: "wrench" },
 ]
 
 const customShelvesKey = "fernot-custom-shelves-v1"
@@ -173,7 +182,7 @@ function readCustomShelves(): Shelf[] {
   try {
     const raw = JSON.parse(window.localStorage.getItem(customShelvesKey) ?? "[]")
     if (!Array.isArray(raw)) return []
-    const names = new Set(["tutti", ...defaultShelves.map((shelf) => normalizedShelfName(shelf.name))])
+    const names = new Set(["tutti", ...defaultShelves.filter((shelf) => shelf.id !== repairShelfId).map((shelf) => normalizedShelfName(shelf.name))])
     const ids = new Set<string>()
     return raw.slice(0, 80).flatMap((item) => {
       if (!isCustomShelfId(item?.id) || ids.has(item.id) || typeof item?.name !== "string") return []
@@ -185,12 +194,20 @@ function readCustomShelves(): Shelf[] {
   } catch { return [] }
 }
 
+function shelfConfiguration(custom: Shelf[]) {
+  const isLegacy = (shelf: Shelf) => normalizedShelfName(shelf.name) === repairShelfId
+  return {
+    shelves: [...defaultShelves, ...custom.filter((shelf) => !isLegacy(shelf))],
+    legacyRepairShelfIds: custom.filter(isLegacy).map((shelf) => shelf.id)
+  }
+}
+
 const slipsCollection = collection(db, "slips")
 const slipLinksCollection = collection(db, "slipLinks")
 const encodeDocPart = (id: string) => encodeURIComponent(id).replace(/[!'()*]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`)
 const linkDocId = (left: string, right: string) => [left, right].sort().map(encodeDocPart).join("!")
 const metaFromData = (data: Record<string, unknown>) => (data.appMeta && typeof data.appMeta === "object" ? data.appMeta as Record<string, unknown> : {})
-const persistedSlipFields = ["title", "content", "shelfId", "type", "isUrgent", "quoteLinesJson"] as const
+const persistedSlipFields = ["title", "content", "shelfId", "type", "isUrgent", "quoteLinesJson", "repairBrand", "repairArticle", "repairFault"] as const
 type PersistedSlipField = typeof persistedSlipFields[number]
 type EditableSlipFields = Partial<Pick<Slip, PersistedSlipField>>
 // Compare legacy sheets using the same defaults shown by the live subscription.
@@ -201,6 +218,9 @@ const readEditableSlipFields = (data: Record<string, unknown>): Pick<Slip, Persi
   type: data.type === "contatto" || data.type === "preventivo" || data.type === "vuoto" ? data.type : "vuoto",
   isUrgent: Boolean(data.isUrgent),
   quoteLinesJson: typeof data.quoteLinesJson === "string" ? data.quoteLinesJson : "",
+  repairBrand: typeof data.repairBrand === "string" ? data.repairBrand.slice(0, repairLimits.brand) : null,
+  repairArticle: typeof data.repairArticle === "string" ? data.repairArticle.slice(0, repairLimits.article) : null,
+  repairFault: typeof data.repairFault === "string" ? data.repairFault.slice(0, repairLimits.fault) : null,
 })
 
 interface PendingSlipEdit { fields: EditableSlipFields; base: EditableSlipFields; saved?: EditableSlipFields }
@@ -346,6 +366,7 @@ const toDate = (value: unknown): Date => {
 
 export const useStore = create<StoreState>()((set, get) => ({
   shelves: defaultShelves,
+  legacyRepairShelfIds: [],
   slips: [],
   activeSlipId: null,
   activeSidebarShelfId: null,
@@ -370,7 +391,7 @@ export const useStore = create<StoreState>()((set, get) => ({
   allSlips: [],
   pendingSlipEdits: readPendingSlipEdits(),
 
-  loadCustomShelves: () => set({ shelves: [...defaultShelves, ...readCustomShelves()] }),
+  loadCustomShelves: () => set(shelfConfiguration(readCustomShelves())),
   addShelf: (name, icon = "folder") => {
     const clean = cleanShelfName(name)
     const key = normalizedShelfName(clean)
@@ -379,15 +400,25 @@ export const useStore = create<StoreState>()((set, get) => ({
     const id = `shelf-${crypto.randomUUID()}`
     const next = [...current, { id, name: clean, icon }]
     try { window.localStorage.setItem(customShelvesKey, JSON.stringify(next)) } catch { return null }
-    set({ shelves: [...defaultShelves, ...next] })
+    set(shelfConfiguration(next))
     return id
   },
 
-  removeShelf: (id) => {
-    if (!isCustomShelfId(id)) return
-    const next = readCustomShelves().filter((shelf) => shelf.id !== id)
-    try { window.localStorage.setItem(customShelvesKey, JSON.stringify(next)) } catch { return }
-    set({ shelves: [...defaultShelves, ...next], activeSidebarShelfId: get().activeSidebarShelfId === id ? null : get().activeSidebarShelfId })
+  removeShelf: async (id) => {
+    if (!isCustomShelfId(id) || !get().shelves.some((shelf) => shelf.id === id)) return "unavailable"
+    const containsSheets = () => get().allSlips.some((slip) => slip.shelfId === id)
+      || get().slips.some((slip) => slip.shelfId === id)
+      || Object.values(get().pendingSlipEdits).some((entry) => entry.fields.shelfId === id)
+    if (containsSheets()) return "not-empty"
+    try {
+      // Read directly from the server so an empty local cache is never enough to delete.
+      const existing = await getDocsFromServer(query(slipsCollection, where("shelfId", "==", id), limit(1)))
+      if (!existing.empty || containsSheets()) return "not-empty"
+      const next = readCustomShelves().filter((shelf) => shelf.id !== id)
+      window.localStorage.setItem(customShelvesKey, JSON.stringify(next))
+      set({ ...shelfConfiguration(next), activeSidebarShelfId: get().activeSidebarShelfId === id ? null : get().activeSidebarShelfId })
+      return "removed"
+    } catch { return "unavailable" }
   },
 
   renameShelf: (id, name) => {
@@ -397,7 +428,7 @@ export const useStore = create<StoreState>()((set, get) => ({
     if (!isCustomShelfId(id) || !key || key === "tutti" || [...defaultShelves, ...current].some((shelf) => shelf.id !== id && normalizedShelfName(shelf.name) === key)) return
     const next = current.map((shelf) => shelf.id === id ? { ...shelf, name: clean } : shelf)
     try { window.localStorage.setItem(customShelvesKey, JSON.stringify(next)) } catch { return }
-    set({ shelves: [...defaultShelves, ...next] })
+    set(shelfConfiguration(next))
   },
 
   subscribeToSlips: () => {
@@ -535,7 +566,7 @@ export const useStore = create<StoreState>()((set, get) => ({
     const slipType = normalizedInput.type ?? "vuoto"
     const title = normalizedInput.title ?? defaultTitleByType[slipType]
     const content = normalizedInput.content ?? ""
-    const needsOperator = (normalizedInput.shelfId === "preventivi" && slipType === "preventivo") || normalizedInput.shelfId === "ordini"
+    const needsOperator = (normalizedInput.shelfId === "preventivi" && slipType === "preventivo") || normalizedInput.shelfId === "ordini" || normalizedInput.shelfId === repairShelfId
     const operatorId = needsOperator ? getLocalOperatorId() : null
     if (needsOperator && !operatorId) throw new Error("operator_required")
     const now = new Date()
@@ -567,7 +598,7 @@ export const useStore = create<StoreState>()((set, get) => ({
         slips: [newSlip, ...state.slips.filter((s) => s.id !== docRef.id)],
         allSlips: [newSlip, ...state.allSlips.filter((s) => s.id !== docRef.id)],
         activeSlipId: options?.activate === false ? state.activeSlipId : docRef.id,
-        draftContactInfo: (normalizedInput.shelfId === "preventivi" && slipType === "preventivo") || normalizedInput.shelfId === "ordini" || (normalizedInput.shelfId === "clienti" && slipType === "contatto")
+        draftContactInfo: (normalizedInput.shelfId === "preventivi" && slipType === "preventivo") || normalizedInput.shelfId === "ordini" || normalizedInput.shelfId === repairShelfId || (normalizedInput.shelfId === "clienti" && slipType === "contatto")
           ? { ...state.draftContactInfo, [docRef.id]: { name: "", phone: "", nameEdited: false, phoneEdited: false, contactId: null } }
           : state.draftContactInfo,
         structuredQuantities: normalizedInput.shelfId === "preventivi" && slipType === "preventivo" ? { ...state.structuredQuantities, [docRef.id]: "" } : state.structuredQuantities,
@@ -949,7 +980,7 @@ export const useStore = create<StoreState>()((set, get) => ({
   },
 
   getFilteredSlips: () => {
-    const { slips, searchQuery, activeSidebarShelfId } = get()
+    const { slips, searchQuery, activeSidebarShelfId, legacyRepairShelfIds } = get()
     let filtered = slips
 
     const queryText = searchQuery.trim().toLocaleLowerCase("it")
@@ -957,16 +988,18 @@ export const useStore = create<StoreState>()((set, get) => ({
     if (queryText) {
       const normalizedPhoneQuery = queryText.replace(/\D/g, "")
       filtered = filtered.filter(
-        (s) => s.title.toLocaleLowerCase("it").includes(queryText) || s.content.toLocaleLowerCase("it").includes(queryText) || (normalizedPhoneQuery.length >= 3 && s.content.replace(/\D/g, "").includes(normalizedPhoneQuery))
+        (s) => s.title.toLocaleLowerCase("it").includes(queryText) || s.content.toLocaleLowerCase("it").includes(queryText) || [s.repairBrand, s.repairArticle, s.repairFault].some((value) => value?.toLocaleLowerCase("it").includes(queryText)) || (normalizedPhoneQuery.length >= 3 && s.content.replace(/\D/g, "").includes(normalizedPhoneQuery))
       )
     } else if (activeSidebarShelfId === "preventivi") {
       filtered = filtered.filter((s) => s.shelfId === "preventivi" && s.type === "preventivo")
     } else if (activeSidebarShelfId === "note") {
       filtered = filtered.filter((s) => s.shelfId === "note" || (s.shelfId === "preventivi" && s.type === "vuoto"))
+    } else if (activeSidebarShelfId === repairShelfId) {
+      filtered = filtered.filter((s) => isRepairShelf(s.shelfId, legacyRepairShelfIds))
     } else if (activeSidebarShelfId) {
       filtered = filtered.filter((s) => s.shelfId === activeSidebarShelfId)
     } else {
-      filtered = filtered.filter((s) => s.shelfId === "preventivi" || s.shelfId === "ordini" || s.shelfId === "note" || isCustomShelfId(s.shelfId))
+      filtered = filtered.filter((s) => s.shelfId === "preventivi" || s.shelfId === "ordini" || s.shelfId === "note" || isRepairShelf(s.shelfId, legacyRepairShelfIds) || isCustomShelfId(s.shelfId))
     }
 
     return [...filtered].sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime())

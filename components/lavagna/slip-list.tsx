@@ -1,5 +1,6 @@
 "use client"
 
+import { isRepairShelf } from "@/lib/slip-repair"
 import { useEffect, useMemo, useState } from "react"
 import { useStore, isWorkflowClosed, type Slip } from "@/lib/store"
 import { SlipIcon } from "@/components/lavagna/slip-icon"
@@ -46,7 +47,7 @@ type CreatedDateFilter = "all" | "today" | "yesterday" | "day_before_yesterday"
 const localDateKey = (value: Date) => `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, "0")}-${String(value.getDate()).padStart(2, "0")}`
 
 export function SlipList({ onSlipSelect }: SlipListProps) {
-  const { activeSlipId, setActiveSlip, getFilteredSlips, shelves, searchQuery, isLoading, slipStatuses, orderProgress, slipTasks, slipLinks, slipLinkCaptions, slips, activeSidebarShelfId } = useStore()
+  const { activeSlipId, setActiveSlip, getFilteredSlips, shelves, searchQuery, isLoading, slipStatuses, orderProgress, slipTasks, slipLinks, slipLinkCaptions, slips, activeSidebarShelfId, legacyRepairShelfIds } = useStore()
   const [workflowFilter, setWorkflowFilter] = useState<WorkflowFilter>("in_corso")
   const [createdDateFilter, setCreatedDateFilter] = useState<CreatedDateFilter>("all")
   const linkColors = useSlipLinkColors()
@@ -131,6 +132,7 @@ export function SlipList({ onSlipSelect }: SlipListProps) {
     <div className="fernot-list-scroll min-h-0 flex-1 overflow-y-auto overflow-x-hidden" tabIndex={0} role="region" aria-label="Elenco schede">
       {visibleSlips.map((slip: Slip, index: number) => {
         const selected = activeSlipId === slip.id
+        const repair = isRepairShelf(slip.shelfId, legacyRepairShelfIds)
         const status = getWorkflowLabel(slip.id, slip.shelfId)
         const statusStyle = slip.shelfId === "preventivi"
           ? slipStatuses[slip.id] === "rifiutato" ? "fernot-status--rejected" : slipStatuses[slip.id] === "accettato" ? "fernot-status--accepted" : "fernot-status--pending"
@@ -145,14 +147,14 @@ export function SlipList({ onSlipSelect }: SlipListProps) {
                 <h3 className="fernot-slip-title min-w-0 flex-1 break-words font-semibold leading-snug [overflow-wrap:anywhere] [display:-webkit-box] [-webkit-box-orient:vertical] [-webkit-line-clamp:2]">{slip.title}</h3>
                 {(["preventivi", "ordini", "clienti", "note"].includes(slip.shelfId)) && <span className="inline-flex shrink-0 items-center gap-1 rounded-md border border-border bg-background/80 px-1.5 py-1 text-[10px] font-medium leading-none text-muted-foreground" title={`Aggiornato ${formatRelativeTime(slip.updatedAt)}`}><Clock3 aria-hidden="true" className="h-3 w-3"/><span>{formatRelativeTime(slip.updatedAt)}</span></span>}
               </div>
-                <p className="fernot-slip-summary mt-1 line-clamp-2 break-words text-xs leading-relaxed">{slip.content || "Foglio vuoto… ✏️"}</p>
+                <p className="fernot-slip-summary mt-1 line-clamp-2 break-words text-xs leading-relaxed">{(repair ? [slip.repairBrand, slip.repairArticle, slip.repairFault].filter(Boolean).join(" · ") : "") || slip.content || "Foglio vuoto… ✏️"}</p>
               <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-                <span className={cn("fernot-list-badge", categoryStyle)}>{getCategoryLabel(slip.shelfId)}</span>
+                <span className={cn("fernot-list-badge", categoryStyle)}>{repair ? "Riparazioni" : getCategoryLabel(slip.shelfId)}</span>
                 {!["preventivi", "ordini", "clienti", "note"].includes(slip.shelfId) && <span className="inline-flex items-center gap-1 text-[10px] text-muted-foreground">🕐 {formatCompactRelativeTime(slip.updatedAt)}</span>}
                 {status && <span className={cn("fernot-list-badge", statusStyle)}>{status}</span>}
                 {hasCreatedOrder && <span className="fernot-list-badge fernot-status--ordered">Ordine creato</span>}
                 {slipTasks[slip.id]?.dueDate && <span className="fernot-list-badge fernot-category--other">Scadenza {slipTasks[slip.id].dueDate}</span>}
-                {slip.isUrgent && ["preventivi", "ordini", "note"].includes(slip.shelfId) && <span className="fernot-list-badge fernot-status--rejected"><span aria-hidden="true">🔥</span> Urgente</span>}
+                {slip.isUrgent && (repair || ["preventivi", "ordini", "note"].includes(slip.shelfId)) && <span className="fernot-list-badge fernot-status--rejected"><span aria-hidden="true">🔥</span> Urgente</span>}
               </div>
             </div>
           </div>

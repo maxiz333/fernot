@@ -2,12 +2,15 @@ declare module "pdfmake/build/pdfmake" {
   export type PdfNode = {
     text?: string | Array<string | PdfNode>
     fontSize?: number
+    font?: string
+    lineHeight?: number
     bold?: boolean
     color?: string
     characterSpacing?: number
     image?: string
     fit?: [number, number]
     alignment?: "left" | "center" | "right"
+    absolutePosition?: { x: number; y: number }
     margin?: [number, number, number, number]
     width?: number | "*"
     columnGap?: number
@@ -33,6 +36,7 @@ declare module "pdfmake/build/pdfmake" {
   }
   const pdfMake: {
     addVirtualFileSystem: (fonts: Record<string, string>) => void
+    addFontContainer: (container: { standardFonts: unknown[]; fonts: Record<string, unknown> }) => void
     createPdf: (definition: {
       pageSize: "A4"
       pageMargins: [number, number, number, number]
@@ -45,5 +49,10 @@ declare module "pdfmake/build/pdfmake" {
 
 declare module "pdfmake/build/vfs_fonts" {
   const fonts: Record<string, string>
+  export default fonts
+}
+
+declare module "pdfmake/build/standard-fonts/Helvetica" {
+  const fonts: { standardFonts: unknown[]; fonts: Record<string, unknown> }
   export default fonts
 }

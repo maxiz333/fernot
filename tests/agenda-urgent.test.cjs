@@ -11,6 +11,14 @@ let documents = new Map(), writes = [], rejectWrite = false
 const db = {
   collection: (_, name) => name,
   doc: (_, collection, id) => id,
+  query: (collection, ...constraints) => ({ collection, constraints }),
+  where: (field, comparison, value) => ({ field, comparison, value }),
+  limit: (size) => ({ size }),
+  getDocsFromServer: async (request) => {
+    if (rejectWrite) throw Error("offline")
+    const match = request.constraints.find((entry) => entry.field === "shelfId")
+    return { empty: ![...documents.values()].some((doc) => doc.shelfId === match?.value) }
+  },
   serverTimestamp: () => 1,
   runTransaction: async (_, action) => {
     const mutations = []
@@ -323,7 +331,7 @@ test("a custom category stays to the right of Note after reload without moving o
     const customSlip = {...sheet("custom", false), shelfId: newId}
     useStore.setState({ slips: [oldSlip, customSlip], activeSidebarShelfId: null })
     store.loadCustomShelves()
-    assert.deepEqual(useStore.getState().shelves.map((s) => s.id), ["preventivi", "ordini", "clienti", "note", newId])
+    assert.deepEqual(useStore.getState().shelves.map((s) => s.id), ["preventivi", "ordini", "clienti", "note", "riparazioni", newId])
     assert.equal(useStore.getState().shelves.at(-1).name, "Ceramica nuovi arrivi")
     assert.deepEqual(store.getFilteredSlips().map(s=>s.id).sort(), ["custom","old"])
     store.setActiveSidebarShelf(newId)
@@ -334,5 +342,82 @@ test("a custom category stays to the right of Note after reload without moving o
     else delete globalThis.window
     useStore.getState().loadCustomShelves()
     useStore.setState({ activeSidebarShelfId: null })
+  }
+})
+
+test("repair edits are additive, searchable and leave legacy quote fields alone", async () => {
+  const prior = { ...sheet("repair-test", true), shelfId: "riparazioni", createdByOperatorId: "operatore-1" }
+  reset({ title: prior.title, shelfId: prior.shelfId, content: "Nota esistente", createdByOperatorId: "operatore-1" }, prior)
+  await useStore.getState().updateSlip(prior.id, { repairBrand: "Marca prova", repairArticle: "Trapano", repairFault: "Interruttore guasto" })
+  assert.deepEqual(writes, [{ repairBrand: "Marca prova", repairArticle: "Trapano", repairFault: "Interruttore guasto", updatedAt: 1 }])
+  assert.equal(documents.get(prior.id).content, "Nota esistente")
+  assert.equal(documents.get(prior.id).createdByOperatorId, "operatore-1")
+  useStore.getState().setSearchQuery("interruttore")
+  assert.deepEqual(useStore.getState().getFilteredSlips().map(s=>s.id), [prior.id])
+  useStore.getState().setSearchQuery("")
+  useStore.getState().setActiveSidebarShelf("riparazioni")
+  assert.deepEqual(useStore.getState().getFilteredSlips().map(s=>s.id), [prior.id])
+  useStore.getState().setActiveSidebarShelf(null)
+  assert.deepEqual(useStore.getState().getFilteredSlips().map(s=>s.id), [prior.id])
+})
+
+test("existing local Riparazioni category becomes an alias without moving its sheets", () => {
+  const before = Object.getOwnPropertyDescriptor(globalThis, "window")
+  const oldId = "shelf-1797379717216";
+  const storage = new Map([["fernot-custom-shelves-v1", JSON.stringify([{id: oldId, name:"Riparazioni", icon:"folder"}])]]);
+  Object.defineProperty(globalThis, "window", { configurable: true, value: { localStorage: {
+    getItem: (key) => storage.get(key) ?? null,
+    setItem: (key, value) => storage.set(key, value),
+  } } })
+  try {
+    const oldSlip = {...sheet("legacy-repair", false), shelfId:oldId};
+    reset({ title: oldSlip.title, shelfId: oldId }, oldSlip);
+    const store = useStore.getState();
+    store.loadCustomShelves();
+    store.setActiveSidebarShelf("riparazioni");
+    assert.deepEqual(useStore.getState().shelves.slice(-2).map(s=>s.id),["note", "riparazioni"]);
+    assert.equal(useStore.getState().shelves.filter(s=>s.name === "Riparazioni").length,1);
+    assert.deepEqual(store.getFilteredSlips().map(s=>[s.id,s.shelfId]), [[oldSlip.id,oldId]]);
+    assert.equal(writes.length,0);
+  } finally {
+    if (before) Object.defineProperty(globalThis, "window", before);
+    else delete globalThis.window;
+    useStore.getState().loadCustomShelves();
+    useStore.setState({activeSidebarShelfId:null});
+  }
+})
+
+test("projects cannot be removed while holding an active, pending or trashed sheet, or without a server check", async () => {
+  const priorWindow=Object.getOwnPropertyDescriptor(globalThis,"window")
+  const memory=new Map()
+  Object.defineProperty(globalThis,"window",{configurable:true,value:{localStorage:{getItem:key=>memory.get(key)??null,setItem:(key,val)=>memory.set(key,val)}}})
+  try {
+    reset({title:"Other",shelfId:"ordini"})
+    const store=useStore.getState()
+    const id=store.addShelf("Progetto prova")
+    assert.equal(await store.removeShelf("riparazioni"),"unavailable")
+    const filed={...sheet("fake-active",false),shelfId:id}
+    useStore.setState({allSlips:[filed],slips:[]})
+    assert.equal(await store.removeShelf(id),"not-empty")
+    useStore.setState({allSlips:[],slips:[],pendingSlipEdits:{pending:{fields:{shelfId:id},base:{}}}})
+    assert.equal(await store.removeShelf(id),"not-empty")
+    useStore.setState({pendingSlipEdits:{}})
+    documents.set("remote-trash",{shelfId:id,appMeta:{trashedAt:123}})
+    assert.equal(await store.removeShelf(id),"not-empty")
+    documents.delete("remote-trash")
+    rejectWrite=true
+    assert.equal(await store.removeShelf(id),"unavailable")
+    assert.ok(useStore.getState().shelves.some(s=>s.id===id))
+    rejectWrite=false
+    store.setActiveSidebarShelf(id)
+    assert.equal(await store.removeShelf(id),"removed")
+    assert.equal(useStore.getState().activeSidebarShelfId,null)
+    assert.ok(!useStore.getState().shelves.some(s=>s.id===id))
+    assert.deepEqual(writes,[])
+  } finally {
+    if(priorWindow)Object.defineProperty(globalThis,"window",priorWindow)
+    else delete globalThis.window
+    useStore.getState().loadCustomShelves()
+    rejectWrite=false
   }
 })
