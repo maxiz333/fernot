@@ -51,6 +51,71 @@ export function hasPendingOwnerEmailLink(): boolean {
   return isSignInWithEmailLink(auth, window.location.href)
 }
 
+/** Strip whitespace/newlines that Mail and iOS often insert when copying long URLs. */
+export function normalizePastedAuthLink(raw: string): string {
+  return raw.replace(/\s+/g, "").trim()
+}
+
+function parseInvitePayload(encoded: string): InvitePayload | null {
+  try {
+    const payload = JSON.parse(decodeURIComponent(encoded)) as DocumentData
+    if (payload.version !== 2 || typeof payload.token !== "string" || payload.token.length < 32) return null
+    const operators = validateOperators(payload.operators)
+    if (!operators) return null
+    return { version: 2, token: payload.token, operators }
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Parse a staff invite from a pasted full URL, hash-only fragment, or current location hash.
+ * Returns null when the invite marker is absent or the payload is malformed.
+ */
+export function parseInviteLinkInput(raw: string): InvitePayload | null {
+  const cleaned = normalizePastedAuthLink(raw)
+  if (!cleaned) return null
+  const markerIndex = cleaned.indexOf(INVITE_LINK_PREFIX)
+  if (markerIndex === -1) return null
+  return parseInvitePayload(cleaned.slice(markerIndex + INVITE_LINK_PREFIX.length))
+}
+
+export function isOwnerEmailSignInLink(url: string): boolean {
+  const cleaned = normalizePastedAuthLink(url)
+  if (!cleaned) return false
+  try {
+    return isSignInWithEmailLink(auth, cleaned)
+  } catch {
+    return false
+  }
+}
+
+export type PastedAuthLink =
+  | { kind: "invite"; payload: InvitePayload }
+  | { kind: "email-link"; url: string }
+  | { kind: "malformed-invite" }
+  | { kind: "unrecognized" }
+
+/**
+ * Classify a pasted auth URL for Home Screen / isolated-storage login.
+ * Invite hashes are checked before Firebase email links.
+ */
+export function classifyPastedAuthLink(raw: string): PastedAuthLink {
+  const cleaned = normalizePastedAuthLink(raw)
+  if (!cleaned) return { kind: "unrecognized" }
+
+  if (cleaned.includes(INVITE_LINK_PREFIX)) {
+    const payload = parseInviteLinkInput(cleaned)
+    return payload ? { kind: "invite", payload } : { kind: "malformed-invite" }
+  }
+
+  if (isOwnerEmailSignInLink(cleaned)) {
+    return { kind: "email-link", url: cleaned }
+  }
+
+  return { kind: "unrecognized" }
+}
+
 function randomInviteToken(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(32))
   let binary = ""
@@ -74,16 +139,7 @@ function validateOperators(operators: unknown): SharedLocalOperator[] | null {
 
 export function peekInviteLink(): InvitePayload | null {
   if (!hasPendingInviteLink()) return null
-  const encoded = window.location.hash.slice(INVITE_LINK_PREFIX.length)
-  try {
-    const payload = JSON.parse(decodeURIComponent(encoded)) as DocumentData
-    if (payload.version !== 2 || typeof payload.token !== "string" || payload.token.length < 32) return null
-    const operators = validateOperators(payload.operators)
-    if (!operators) return null
-    return { version: 2, token: payload.token, operators }
-  } catch {
-    return null
-  }
+  return parseInviteLinkInput(window.location.hash)
 }
 
 export type InvitePayload = {
@@ -137,24 +193,26 @@ export async function sendOwnerSignInLink(email: string): Promise<void> {
 }
 
 /**
- * Completes email-link sign-in when the current URL is a Firebase email link.
+ * Completes email-link sign-in for the current page URL, or an explicitly pasted link URL.
  * Returns:
  * - "signed-in" when done
- * - "need-email" when the link was opened on another device (ask user to re-enter email)
+ * - "need-email" when the link was opened/pasted without a stored email (ask user to re-enter email)
  * - "none" when the URL is not an email link
  */
 export async function completeOwnerEmailLinkIfPresent(
   emailOverride?: string,
+  linkUrl?: string,
 ): Promise<"signed-in" | "need-email" | "none"> {
   if (typeof window === "undefined") return "none"
-  if (!isSignInWithEmailLink(auth, window.location.href)) return "none"
+  const href = linkUrl ? normalizePastedAuthLink(linkUrl) : window.location.href
+  if (!href || !isSignInWithEmailLink(auth, href)) return "none"
 
   const email = (emailOverride?.trim() || readStoredOwnerEmail() || "").trim()
   if (!email) return "need-email"
 
-  await signInWithEmailLink(auth, email, window.location.href)
+  await signInWithEmailLink(auth, email, href)
   clearStoredOwnerEmail()
-  clearEmailLinkQuery()
+  if (!linkUrl) clearEmailLinkQuery()
   return "signed-in"
 }
 
