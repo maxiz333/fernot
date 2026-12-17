@@ -210,7 +210,100 @@ test("completeOwnerEmailLinkIfPresent accepts a pasted link URL and keeps it whe
     const signedIn = await access.completeOwnerEmailLinkIfPresent("titolare@example.com", pasted)
     assert.equal(signedIn, "signed-in")
     assert.deepEqual(signedWith, { email: "titolare@example.com", url: pasted })
-    // Pasted completion must not rewrite the current page URL.
+    // Successful completion clears email-link query params from the address bar.
     assert.equal(window.location.search, "")
   })
+})
+
+test("isStaleOwnerEmailLinkError detects invalid/expired action codes only", () => {
+  assert.equal(access.isStaleOwnerEmailLinkError({ code: "auth/invalid-action-code" }), true)
+  assert.equal(access.isStaleOwnerEmailLinkError({ code: "auth/expired-action-code" }), true)
+  assert.equal(access.isStaleOwnerEmailLinkError({ code: "auth/invalid-credential" }), false)
+  assert.equal(access.isStaleOwnerEmailLinkError(new Error("nope")), false)
+})
+
+test("stale email-link in the address bar returns invalid-link and clears URL + emailForSignIn", async () => {
+  const search = "?apiKey=x&oobCode=stale-1&mode=signIn&lang=it"
+  await withHash("", async () => {
+    window.location.search = search
+    window.location.href = `https://fernot.example/${search}`
+    window.localStorage.setItem("emailForSignIn", "mrattazzi03@gmail.com")
+
+    authMocks.isSignInWithEmailLink = (_auth, url) =>
+      typeof url === "string" && url.includes("oobCode=stale-1")
+    authMocks.signInWithEmailLink = async () => {
+      const err = new Error("expired")
+      err.code = "auth/expired-action-code"
+      throw err
+    }
+
+    const result = await access.completeOwnerEmailLinkIfPresent()
+    assert.equal(result, "invalid-link")
+    assert.equal(window.localStorage.getItem("emailForSignIn"), null)
+    assert.equal(window.location.search, "")
+    assert.equal(window.location.href.includes("oobCode="), false)
+  })
+})
+
+test("entering email against a stale pasted link returns invalid-link (root cause of misleading error)", async () => {
+  await withHash("", async () => {
+    const pasted = "https://fernot.example/?apiKey=x&oobCode=used-once&mode=signIn"
+    authMocks.isSignInWithEmailLink = (_auth, url) =>
+      typeof url === "string" && url.includes("oobCode=used-once")
+    authMocks.signInWithEmailLink = async () => {
+      const err = new Error("invalid")
+      err.code = "auth/invalid-action-code"
+      throw err
+    }
+
+    // Fresh/incognito: no emailForSignIn → need-email (confirm-email UI).
+    assert.equal(await access.completeOwnerEmailLinkIfPresent(undefined, pasted), "need-email")
+
+    // User types the owner email thinking they are requesting a link; completion fails.
+    const result = await access.completeOwnerEmailLinkIfPresent("mrattazzi03@gmail.com", pasted)
+    assert.equal(result, "invalid-link")
+    assert.equal(window.localStorage.getItem("emailForSignIn"), null)
+  })
+})
+
+test("after invalid-link recovery, sendOwnerSignInLink can issue a fresh link", async () => {
+  const search = "?apiKey=x&oobCode=dead&mode=signIn"
+  await withHash("", async () => {
+    window.location.search = search
+    window.location.href = `https://fernot.example/${search}`
+    window.localStorage.setItem("emailForSignIn", "old@example.com")
+
+    authMocks.isSignInWithEmailLink = (_auth, url) =>
+      typeof url === "string" && String(url).includes("oobCode=dead")
+    authMocks.signInWithEmailLink = async () => {
+      const err = new Error("invalid")
+      err.code = "auth/invalid-action-code"
+      throw err
+    }
+
+    assert.equal(await access.completeOwnerEmailLinkIfPresent(), "invalid-link")
+    access.abandonStaleOwnerEmailLink()
+
+    authMocks.isSignInWithEmailLink = () => false
+    let sentTo
+    authMocks.sendSignInLinkToEmail = async (_auth, email) => {
+      sentTo = email
+    }
+    await access.sendOwnerSignInLink("mrattazzi03@gmail.com")
+    assert.equal(sentTo, "mrattazzi03@gmail.com")
+    assert.equal(window.localStorage.getItem("emailForSignIn"), "mrattazzi03@gmail.com")
+    assert.equal(window.location.search, "")
+  })
+})
+
+test("AuthGate distinguishes request-link vs confirm/paste flows and recovers from stale links", () => {
+  const source = fs.readFileSync(path.join(root, "components/lavagna/auth-gate.tsx"), "utf8")
+  assert.match(source, /Titolare: ricevi un nuovo link/)
+  assert.match(source, /Incolla un link esistente/)
+  assert.match(source, /Completa il link già ricevuto/)
+  assert.match(source, /Il link non funziona: richiedi un nuovo link/)
+  assert.match(source, /invalid-link/)
+  assert.match(source, /abandonStaleOwnerEmailLink/)
+  assert.match(source, /clearEmailLinkQuery/)
+  assert.match(source, /Mandami un nuovo link/)
 })

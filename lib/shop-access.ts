@@ -154,12 +154,35 @@ export function clearInviteHash() {
   window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}`)
 }
 
-function clearEmailLinkQuery() {
+/** Remove Firebase email-link query params from the current address bar. */
+export function clearEmailLinkQuery() {
   if (typeof window === "undefined") return
   const url = new URL(window.location.href)
   ;["apiKey", "oobCode", "mode", "lang", "continueUrl"].forEach((key) => url.searchParams.delete(key))
   const clean = `${url.pathname}${url.search}${url.hash}`
   window.history.replaceState(null, "", clean || "/")
+}
+
+function authErrorCode(cause: unknown): string | undefined {
+  if (cause && typeof cause === "object" && "code" in cause) {
+    return String((cause as { code?: string }).code)
+  }
+  return undefined
+}
+
+/** True when Firebase rejected a one-time email link as expired, used, or malformed. */
+export function isStaleOwnerEmailLinkError(cause: unknown): boolean {
+  const code = authErrorCode(cause)
+  return code === "auth/invalid-action-code" || code === "auth/expired-action-code"
+}
+
+/**
+ * Drop stale email-link URL params and any stored emailForSignIn so the owner can
+ * request a fresh link without being trapped in confirm-email / invalid-link loops.
+ */
+export function abandonStaleOwnerEmailLink(): void {
+  clearStoredOwnerEmail()
+  clearEmailLinkQuery()
 }
 
 export function readStoredOwnerEmail(): string | null {
@@ -192,17 +215,24 @@ export async function sendOwnerSignInLink(email: string): Promise<void> {
   storeOwnerEmailForSignIn(trimmed)
 }
 
+export type CompleteOwnerEmailLinkResult =
+  | "signed-in"
+  | "need-email"
+  | "none"
+  | "invalid-link"
+
 /**
  * Completes email-link sign-in for the current page URL, or an explicitly pasted link URL.
  * Returns:
  * - "signed-in" when done
  * - "need-email" when the link was opened/pasted without a stored email (ask user to re-enter email)
  * - "none" when the URL is not an email link
+ * - "invalid-link" when the action code is expired/used/invalid (stale URL/state is cleared)
  */
 export async function completeOwnerEmailLinkIfPresent(
   emailOverride?: string,
   linkUrl?: string,
-): Promise<"signed-in" | "need-email" | "none"> {
+): Promise<CompleteOwnerEmailLinkResult> {
   if (typeof window === "undefined") return "none"
   const href = linkUrl ? normalizePastedAuthLink(linkUrl) : window.location.href
   if (!href || !isSignInWithEmailLink(auth, href)) return "none"
@@ -210,10 +240,20 @@ export async function completeOwnerEmailLinkIfPresent(
   const email = (emailOverride?.trim() || readStoredOwnerEmail() || "").trim()
   if (!email) return "need-email"
 
-  await signInWithEmailLink(auth, email, href)
-  clearStoredOwnerEmail()
-  if (!linkUrl) clearEmailLinkQuery()
-  return "signed-in"
+  try {
+    await signInWithEmailLink(auth, email, href)
+    clearStoredOwnerEmail()
+    // Always scrub the address bar if it still looks like an email link (pasted
+    // completion may have been preceded by opening the same URL in this tab).
+    clearEmailLinkQuery()
+    return "signed-in"
+  } catch (cause) {
+    if (isStaleOwnerEmailLinkError(cause)) {
+      abandonStaleOwnerEmailLink()
+      return "invalid-link"
+    }
+    throw cause
+  }
 }
 
 export async function createDeviceInviteLink(operators: SharedLocalOperator[]): Promise<string> {
