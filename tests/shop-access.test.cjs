@@ -134,3 +134,83 @@ test("owner email link helpers store emailForSignIn and complete when link prese
     assert.equal(needEmail, "need-email")
   })
 })
+
+test("normalizePastedAuthLink strips whitespace and newlines from copied URLs", () => {
+  assert.equal(
+    access.normalizePastedAuthLink("  https://fernot.example/\n#fernot-invite=abc  "),
+    "https://fernot.example/#fernot-invite=abc",
+  )
+  assert.equal(access.normalizePastedAuthLink("\n\t  "), "")
+})
+
+test("parseInviteLinkInput accepts full URL, hash-only, and whitespace-wrapped pastes", () => {
+  const operators = [1, 2, 3, 4].map((n) => ({ id: `operatore-${n}`, name: `Nome ${n}` }))
+  const token = "b".repeat(43)
+  const encoded = encodeURIComponent(JSON.stringify({ version: 2, token, operators }))
+
+  const fromFull = access.parseInviteLinkInput(`https://fernot.example/${access.INVITE_LINK_PREFIX}${encoded}`)
+  assert.equal(fromFull.token, token)
+  assert.equal(fromFull.operators[3].name, "Nome 4")
+
+  const fromHash = access.parseInviteLinkInput(`${access.INVITE_LINK_PREFIX}${encoded}`)
+  assert.equal(fromHash.token, token)
+
+  const wrapped = access.parseInviteLinkInput(`  https://fernot.example/\n${access.INVITE_LINK_PREFIX}${encoded}  `)
+  assert.equal(wrapped.token, token)
+
+  assert.equal(access.parseInviteLinkInput("https://fernot.example/"), null)
+  assert.equal(
+    access.parseInviteLinkInput(`${access.INVITE_LINK_PREFIX}${encodeURIComponent(JSON.stringify({ version: 2, token: "short", operators }))}`),
+    null,
+  )
+})
+
+test("classifyPastedAuthLink distinguishes invite, email-link, malformed invite, and junk", async () => {
+  await withHash("", () => {
+    const operators = [1, 2, 3, 4].map((n) => ({ id: `operatore-${n}`, name: `Nome ${n}` }))
+    const token = "c".repeat(43)
+    const encoded = encodeURIComponent(JSON.stringify({ version: 2, token, operators }))
+    const inviteUrl = `https://fernot.example/${access.INVITE_LINK_PREFIX}${encoded}`
+
+    const invite = access.classifyPastedAuthLink(`\n${inviteUrl}\n`)
+    assert.equal(invite.kind, "invite")
+    assert.equal(invite.payload.token, token)
+
+    const malformed = access.classifyPastedAuthLink(
+      `https://fernot.example/${access.INVITE_LINK_PREFIX}${encodeURIComponent(JSON.stringify({ version: 2, token: "nope", operators: [] }))}`,
+    )
+    assert.equal(malformed.kind, "malformed-invite")
+
+    authMocks.isSignInWithEmailLink = (auth, url) =>
+      typeof url === "string" && url.includes("oobCode=abc") && url.includes("mode=signIn")
+    const emailUrl = "https://fernot.example/?apiKey=x&oobCode=abc&mode=signIn&lang=it"
+    const email = access.classifyPastedAuthLink(` ${emailUrl} `)
+    assert.equal(email.kind, "email-link")
+    assert.equal(email.url, emailUrl)
+
+    assert.equal(access.classifyPastedAuthLink("https://example.com/not-a-link").kind, "unrecognized")
+    assert.equal(access.classifyPastedAuthLink("   ").kind, "unrecognized")
+  })
+})
+
+test("completeOwnerEmailLinkIfPresent accepts a pasted link URL and keeps it when email is missing", async () => {
+  await withHash("", async () => {
+    const pasted = "https://fernot.example/?apiKey=x&oobCode=paste-1&mode=signIn"
+    authMocks.isSignInWithEmailLink = (_auth, url) => url === pasted || url.includes("oobCode=paste-1")
+
+    const needEmail = await access.completeOwnerEmailLinkIfPresent(undefined, `  ${pasted}  `)
+    assert.equal(needEmail, "need-email")
+
+    let signedWith
+    authMocks.signInWithEmailLink = async (_auth, email, url) => {
+      signedWith = { email, url }
+      return { user: { uid: "owner-1", isAnonymous: false, email, emailVerified: true } }
+    }
+
+    const signedIn = await access.completeOwnerEmailLinkIfPresent("titolare@example.com", pasted)
+    assert.equal(signedIn, "signed-in")
+    assert.deepEqual(signedWith, { email: "titolare@example.com", url: pasted })
+    // Pasted completion must not rewrite the current page URL.
+    assert.equal(window.location.search, "")
+  })
+})

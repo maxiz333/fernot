@@ -2,6 +2,7 @@
 
 import { FormEvent, useEffect, useState } from "react"
 import {
+  classifyPastedAuthLink,
   clearInviteHash,
   completeOwnerEmailLinkIfPresent,
   hasPendingInviteLink,
@@ -43,10 +44,13 @@ type GateMode = "waiting" | "ask" | "owner" | "sent" | "confirm-email" | "joinin
 /**
  * Staff land here without a session: they need an invite link from the owner.
  * Owner uses passwordless email link. Invite links are processed automatically.
+ * On iOS Home Screen (isolated storage), users can paste the link instead of opening it in Safari.
  */
 export function AuthGate({ onReady }: { onReady?: () => void }) {
   const [mode, setMode] = useState<GateMode>("waiting")
   const [email, setEmail] = useState("")
+  const [pastedLink, setPastedLink] = useState("")
+  const [pendingEmailLink, setPendingEmailLink] = useState<string | null>(null)
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState("Preparazione…")
@@ -62,6 +66,7 @@ export function AuthGate({ onReady }: { onReady?: () => void }) {
           return
         }
         if (emailLinkResult === "need-email") {
+          setPendingEmailLink(null)
           setMode("confirm-email")
           setStatus("")
           return
@@ -140,8 +145,12 @@ export function AuthGate({ onReady }: { onReady?: () => void }) {
     setError("")
     setBusy(true)
     try {
-      const result = await completeOwnerEmailLinkIfPresent(email)
+      const result = await completeOwnerEmailLinkIfPresent(
+        email,
+        pendingEmailLink ?? undefined,
+      )
       if (result === "signed-in") {
+        setPendingEmailLink(null)
         onReady?.()
         return
       }
@@ -150,12 +159,69 @@ export function AuthGate({ onReady }: { onReady?: () => void }) {
         return
       }
       setError("Link non valido. Richiedine uno nuovo.")
+      setPendingEmailLink(null)
       setMode("owner")
     } catch (cause) {
       const code = cause && typeof cause === "object" && "code" in cause
         ? String((cause as { code?: string }).code)
         : undefined
       setError(italianAuthError(code))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const submitPastedLink = async (event: FormEvent) => {
+    event.preventDefault()
+    if (busy) return
+    setError("")
+
+    const classified = classifyPastedAuthLink(pastedLink)
+    if (classified.kind === "unrecognized") {
+      setError(
+        pastedLink.trim()
+          ? "Link non riconosciuto. Incolla il link ricevuto via email o dal titolare."
+          : "Incolla un link di accesso.",
+      )
+      return
+    }
+    if (classified.kind === "malformed-invite") {
+      setError("Questo link di accesso non è valido. Chiedi un nuovo link al titolare.")
+      return
+    }
+
+    setBusy(true)
+    try {
+      if (classified.kind === "invite") {
+        setMode("joining")
+        setStatus("Collegamento di questo dispositivo…")
+        await joinWithInvite(classified.payload)
+        setPastedLink("")
+        onReady?.()
+        return
+      }
+
+      const result = await completeOwnerEmailLinkIfPresent(undefined, classified.url)
+      if (result === "signed-in") {
+        setPastedLink("")
+        setPendingEmailLink(null)
+        onReady?.()
+        return
+      }
+      if (result === "need-email") {
+        // Keep the pasted Firebase link so the user only needs to confirm email.
+        setPendingEmailLink(classified.url)
+        setPastedLink("")
+        setMode("confirm-email")
+        return
+      }
+      setError("Link non valido. Richiedine uno nuovo.")
+    } catch (cause) {
+      const code = cause && typeof cause === "object" && "code" in cause
+        ? String((cause as { code?: string }).code)
+        : undefined
+      setError(cause instanceof Error && !code ? cause.message : italianAuthError(code))
+      if (classified.kind === "invite") setMode("ask")
     } finally {
       setBusy(false)
     }
@@ -190,7 +256,30 @@ export function AuthGate({ onReady }: { onReady?: () => void }) {
           <p className="text-sm leading-6 text-muted-foreground" role="status">
             Ti abbiamo mandato un link. Aprilo su questo dispositivo per entrare. Se lo apri su un altro dispositivo, ti chiederemo di riscrivere l’email.
           </p>
-          <Button type="button" variant="ghost" className="mt-4 w-full text-xs text-muted-foreground" onClick={() => { setMode("owner"); setError("") }}>
+          <p className="mt-3 text-sm leading-6 text-muted-foreground">
+            Se usi l’icona sulla Home, copia il link dall’email e incollalo qui sotto.
+          </p>
+          <form onSubmit={(event) => { void submitPastedLink(event) }} className="mt-4 space-y-3">
+            <label className="grid gap-1.5 text-sm font-medium">
+              Incolla il link
+              <Input
+                type="url"
+                inputMode="url"
+                autoCapitalize="off"
+                autoCorrect="off"
+                spellCheck={false}
+                placeholder="https://…"
+                value={pastedLink}
+                onChange={(event) => setPastedLink(event.target.value)}
+                className="h-11 rounded-xl"
+              />
+            </label>
+            {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+            <Button type="submit" disabled={busy || !pastedLink.trim()} className="h-11 w-full rounded-xl">
+              {busy ? "Accesso…" : "Entra con il link"}
+            </Button>
+          </form>
+          <Button type="button" variant="ghost" className="mt-4 w-full text-xs text-muted-foreground" onClick={() => { setMode("owner"); setError(""); setPastedLink("") }}>
             Usa un’altra email
           </Button>
         </section>
@@ -211,7 +300,9 @@ export function AuthGate({ onReady }: { onReady?: () => void }) {
           </div>
           <form onSubmit={(event) => { void submitConfirmEmail(event) }} className="space-y-4">
             <p className="text-sm leading-6 text-muted-foreground">
-              Hai aperto il link su un altro dispositivo. Riscrivi l’email a cui lo abbiamo mandato per completare l’accesso.
+              {pendingEmailLink
+                ? "Link ricevuto. Riscrivi l’email a cui lo abbiamo mandato per completare l’accesso su questo dispositivo."
+                : "Hai aperto il link su un altro dispositivo. Riscrivi l’email a cui lo abbiamo mandato per completare l’accesso."}
             </p>
             <label className="grid gap-1.5 text-sm font-medium">
               Email
@@ -250,7 +341,7 @@ export function AuthGate({ onReady }: { onReady?: () => void }) {
             <Button type="submit" disabled={busy || !email.trim()} className="h-11 w-full rounded-xl">
               {busy ? "Invio…" : "Mandami il link"}
             </Button>
-            <Button type="button" variant="ghost" className="w-full text-xs text-muted-foreground" onClick={() => { setMode("ask"); setError("") }}>
+            <Button type="button" variant="ghost" className="w-full text-xs text-muted-foreground" onClick={() => { setMode("ask"); setError(""); setPastedLink("") }}>
               Torna indietro
             </Button>
           </form>
@@ -273,8 +364,30 @@ export function AuthGate({ onReady }: { onReady?: () => void }) {
           <p className="text-sm leading-6 text-muted-foreground">
             Chiedi il link di accesso al titolare. Aprilo su questo dispositivo: non serve email né password. Poi scegli il tuo nome come sempre.
           </p>
-          {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-          <Button type="button" variant="link" className="h-auto px-0 text-xs text-muted-foreground" onClick={() => { setMode("owner"); setError("") }}>
+          <p className="text-sm leading-6 text-muted-foreground">
+            Se usi l’icona sulla Home, copia il link e incollalo qui sotto.
+          </p>
+          <form onSubmit={(event) => { void submitPastedLink(event) }} className="space-y-3">
+            <label className="grid gap-1.5 text-sm font-medium">
+              Incolla il link
+              <Input
+                type="url"
+                inputMode="url"
+                autoCapitalize="off"
+                autoCorrect="off"
+                spellCheck={false}
+                placeholder="https://…"
+                value={pastedLink}
+                onChange={(event) => setPastedLink(event.target.value)}
+                className="h-11 rounded-xl"
+              />
+            </label>
+            {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+            <Button type="submit" disabled={busy || !pastedLink.trim()} className="h-11 w-full rounded-xl">
+              {busy ? "Accesso…" : "Entra con il link"}
+            </Button>
+          </form>
+          <Button type="button" variant="link" className="h-auto px-0 text-xs text-muted-foreground" onClick={() => { setMode("owner"); setError(""); setPastedLink("") }}>
             Accesso titolare
           </Button>
         </div>
