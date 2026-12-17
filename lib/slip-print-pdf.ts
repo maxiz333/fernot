@@ -196,7 +196,7 @@ export async function makeSlipPdf(fields: SlipPrintFields): Promise<File> {
       { image: logo, fit: [118, 74], alignment: "left", margin: [0, 0, 0, 13] },
       { canvas: [{ type: "line", x1: 0, y1: 0, x2: 499, y2: 0, lineWidth: 3, lineColor: "#e5bf11" }], margin: [0, 0, 0, 18] },
       { layout: "noBorders", table: { widths: ["*", 9, "*"], body: [[panel("NOME", contactName), { text: "" }, panel("TELEFONO", phone)]] }, margin: [0, 0, 0, 20] },
-      ...(email ? [{ text: email, margin: [0, 0, 0, 11] as [number, number, number, number] }] : []),
+      ...(email?.trim() ? [{ text: email.trim(), margin: [0, 0, 0, 11] as [number, number, number, number] }] : []),
       { columns: [
         { text: heading, width: 83, fontSize: 10, bold: true, color: "#52525b", margin: [0, 5, 0, 0] },
         { text: title, width: "*", fontSize: 19, bold: true },

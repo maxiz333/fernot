@@ -139,9 +139,8 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
   const [linkSearch, setLinkSearch] = useState("")
   const [organizeOpen, setOrganizeOpen] = useState(false)
   const [contactPanelOpen, setContactPanelOpen] = useState(false)
-  const [printEmailOpen, setPrintEmailOpen] = useState(false)
-  // A print-only draft: deliberately never passed into store, browser storage or Firebase.
-  const [printEmail, setPrintEmail] = useState<{ slipId: string; value: string } | null>(null)
+  const [emailOpen, setEmailOpen] = useState(false)
+  const emailTimer = useRef<{ id: string; timer: number } | null>(null)
   const [selectedLinkIds, setSelectedLinkIds] = useState<string[]>([])
   const [linkSelectionError, setLinkSelectionError] = useState<string | null>(null)
   const [relatedBusy, setRelatedBusy] = useState(false)
@@ -410,6 +409,33 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
     void updateSlip(activeSlip.id, { [field]: value.slice(0, field === "contactNameOverride" ? 130 : 40) }, { persist: false })
     queueAutosave(activeSlip.id)
   }
+  // Email is canonical on the contact (or on this slip if none linked). No practice-level override.
+  const emailFrom = (slip: Slip | undefined) => {
+    if (!slip) return ""
+    if (typeof slip.contactEmail === "string") return slip.contactEmail
+    return fieldValue(slip.content, ["Email", "E-mail"])
+  }
+  const emailOwner = linkedWorkContact ?? activeSlip
+  const contactEmail = linkedWorkContact
+    ? (typeof linkedWorkContact.contactEmail === "string" ? linkedWorkContact.contactEmail : emailFrom(linkedWorkContact) || emailFrom(activeSlip))
+    : emailFrom(activeSlip)
+  const changeEmail = (value: string) => {
+    if (!emailOwner || isReadOnly) return
+    const id = emailOwner.id
+    if (emailTimer.current) {
+      window.clearTimeout(emailTimer.current.timer)
+      if (emailTimer.current.id !== id) void saveSlip(emailTimer.current.id)
+    }
+    void updateSlip(id, { contactEmail: value.slice(0, 254) }, { persist: false })
+    emailTimer.current = { id, timer: window.setTimeout(() => { emailTimer.current = null; void saveSlip(id) }, 1000) }
+  }
+  const flushEmail = () => {
+    if (!emailTimer.current) return
+    const { id, timer } = emailTimer.current
+    window.clearTimeout(timer)
+    emailTimer.current = null
+    void saveSlip(id)
+  }
   const quoteLines = useMemo(() => readQuoteLines(activeSlip?.quoteLinesJson), [activeSlip?.quoteLinesJson])
   const isQuote = activeSlip?.shelfId === "preventivi"
   const isOrder = activeSlip?.shelfId === "ordini"
@@ -467,11 +493,11 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
     setContactPanelOpen(Boolean(
       currentSlip && (currentSlip.shelfId === "preventivi" || currentSlip.shelfId === "ordini")
       || currentSlip?.shelfId === "note" || isRepairShelf(currentSlip?.shelfId, legacyRepairShelfIds)
-      || currentSlip?.shelfId === "clienti" && currentSlip.title === "Nuovo Contatto"
+      || currentSlip?.shelfId === "clienti" && (currentSlip.title === "Nuovo Contatto" || Boolean(typeof currentSlip.contactEmail === "string" ? currentSlip.contactEmail : fieldValue(currentSlip.content, ["Email", "E-mail"])))
       || currentSlip?.shelfId === "preventivi" && currentDraft && !currentDraft.contactId && !currentDraft.name && !currentDraft.phone
     ))
-    setPrintEmailOpen(false)
-    setPrintEmail(null)
+    setEmailOpen(Boolean(currentSlip && (typeof currentSlip.contactEmail === "string" ? currentSlip.contactEmail : fieldValue(currentSlip.content, ["Email", "E-mail"]))))
+    flushEmail()
     setOrganizeOpen(false)
     setLinkDialogOpen(false)
     setSelectedLinkIds([])
@@ -566,10 +592,11 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
       const quantity = fromQuote ? fieldValue(activeSlip.content, ["Quantità", "Q.tà"]) : ""
       const name = fromQuote ? fieldValue(activeSlip.content, ["Nome e cognome", "Nome"]) : ""
       const phone = fromQuote ? fieldValue(activeSlip.content, ["Telefono", "Cellulare", "Recapito"]) : ""
+      const email = fromQuote ? contactEmail.trim() : ""
       const isOrder = kind === "ordine"
       const content = isOrder
         ? `Articolo: ${item}\nQuantità: ${quantity}\nFornitore:\nNote:`
-        : `Nome e cognome: ${name}\nTelefono: ${phone}\nNote:`
+        : `Nome e cognome: ${name}\nTelefono: ${phone}\nEmail: ${email}\nNote:`
       const id = await addSlip({
         shelfId: isOrder ? "ordini" : "clienti",
         type: isOrder ? "vuoto" : "contatto",
@@ -577,6 +604,7 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
         content,
       })
       if (!useStore.getState().slips.some((slip) => slip.id === id)) throw new Error("created_slip_missing")
+      if (!isOrder && email) await updateSlip(id, { contactEmail: email })
       await linkSlipsTogether([activeSlip.id, id, ...(isOrder && contactId ? [contactId] : [])])
       await labelSlipLink(activeSlip.id, id, isOrder ? "Ordine creato" : "Contatto creato", "Creato da preventivo")
       if (isOrder) {
@@ -702,6 +730,9 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
         contactId = await addSlip({ shelfId: "clienti", type: "contatto", title: name, content: `Nome: ${name}\nTelefono: ${currentDraft.phone.trim()}` }, { activate: false })
         setDraftContactField(contactId, "name", name)
         setDraftContactField(contactId, "phone", currentDraft.phone.trim())
+        const source = useStore.getState().slips.find((slip) => slip.id === activeSlip.id)
+        const email = emailFrom(source).trim()
+        if (email) await updateSlip(contactId, { contactEmail: email })
         if (!useStore.getState().slips.some((slip) => slip.id === contactId)) throw new Error("contact_creation_failed")
       }
       await linkSlipsTogether([activeSlip.id, contactId])
@@ -762,7 +793,7 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
     title: activeSlip.title.trim() || titleDefault || "Foglio",
     note: activeSlip.content,
     contactName, phone: contactPhone, lines: filledQuoteLines(quoteLines),
-    email: printEmail?.slipId === activeSlip.id ? printEmail.value.trim() : undefined,
+    email: contactEmail.trim() || undefined,
     ...(isRepair ? { repair: { date: printQuoteDate(activeSlip.createdAt), brand: repairBrand, article: repairArticle, fault: repairFault } } : {}),
     ...(isQuote ? { quote: { date: printQuoteDate(activeSlip.createdAt), lines: filledQuoteLines(quoteLines) } } : {}),
   }
@@ -836,25 +867,26 @@ export function SlipEditor({ onOpenLinked, focusTitleId, onTitleFocusHandled }: 
               {contactSummaryName && <span className="min-w-0 truncate text-xs font-medium text-muted-foreground">· {contactSummaryName}</span>}
               {contactPanelOpen ? <ChevronUp className="ml-auto h-4 w-4 shrink-0"/> : <ChevronDown className="ml-auto h-4 w-4 shrink-0"/>}
             </button>
-            {!isRepair && <button type="button"
-              aria-expanded={contactPanelOpen && printEmailOpen}
-              aria-controls={contactPanelOpen && printEmailOpen ? `contact-print-email-${activeSlip.id}` : undefined}
-              onClick={() => { setPrintEmailOpen(!contactPanelOpen || !printEmailOpen); setContactPanelOpen(true) }}
+            <button type="button"
+              aria-expanded={contactPanelOpen && emailOpen}
+              aria-controls={contactPanelOpen && emailOpen ? `contact-email-${activeSlip.id}` : undefined}
+              onClick={() => { setEmailOpen(!contactPanelOpen || !emailOpen); setContactPanelOpen(true) }}
               className="mr-2 min-h-10 shrink-0 rounded-lg px-2 text-xs font-semibold text-primary hover:bg-secondary">
               Email
-            </button>}
+            </button>
             </div>
             {contactPanelOpen && <div id={`contact-fields-${activeSlip.id}`} className="grid gap-2 border-t border-border p-3 sm:grid-cols-2">
               <label className="grid min-w-0 gap-1 text-xs font-semibold text-muted-foreground">Nome<input aria-label={isContact || isNoteSlip ? "Nome contatto" : "Nome cliente"} value={contactName} disabled={isReadOnly || (canAttachContact && existingContacts.length > 1 && !linkedWorkContact)} onChange={(event) => { if (linkedWorkContact) { changePracticeContact("contactNameOverride", event.target.value); return } if (draftContact) { setDraftContactField(activeSlip.id, "name", event.target.value); if (isContact) { void updateSlip(activeSlip.id, { content: replaceField(activeSlip.content, ["Nome", "Nome e cognome"], "Nome", event.target.value) }, { persist: false }); queueAutosave(activeSlip.id) } } else { void updateSlip(activeSlip.id, { content: replaceField(activeSlip.content, isContact || isNoteSlip ? ["Nome", "Nome e cognome"] : ["Nome", "Nome e cognome", "Cliente"], "Nome", event.target.value) }, { persist: false }); queueAutosave(activeSlip.id) } }} onBlur={() => { if (linkedWorkContact) flushAutosave(activeSlip.id); else if (draftContact && !isContact) void saveDraftContact(); else flushAutosave(activeSlip.id) }} placeholder={isContact || isNoteSlip ? "Nome e cognome" : "Nome cliente"} className="h-10 min-w-0 rounded-lg border border-input bg-background px-3 text-sm font-normal text-foreground disabled:opacity-80"/></label>
               <label className="grid min-w-0 gap-1 text-xs font-semibold text-muted-foreground">Telefono<input aria-label={isContact || isNoteSlip ? "Telefono contatto" : "Telefono cliente"} type="tel" inputMode="tel" value={contactPhone} disabled={isReadOnly || (canAttachContact && existingContacts.length > 1 && !linkedWorkContact)} onChange={(event) => { if (linkedWorkContact) { changePracticeContact("contactPhoneOverride", event.target.value); return } if (draftContact) { setDraftContactField(activeSlip.id, "phone", event.target.value); if (isContact) { void updateSlip(activeSlip.id, { content: replaceField(activeSlip.content, ["Telefono", "Cellulare", "Recapito"], "Telefono", event.target.value) }, { persist: false }); queueAutosave(activeSlip.id) } } else { void updateSlip(activeSlip.id, { content: replaceField(activeSlip.content, ["Telefono", "Cellulare", "Recapito"], "Telefono", event.target.value) }, { persist: false }); queueAutosave(activeSlip.id) } }} onBlur={() => { if (linkedWorkContact) flushAutosave(activeSlip.id); else if (draftContact && !isContact) void saveDraftContact(); else flushAutosave(activeSlip.id) }} placeholder="Numero di telefono" className="h-10 min-w-0 rounded-lg border border-input bg-background px-3 text-sm font-normal text-foreground disabled:opacity-80"/></label>
-              {!isRepair && printEmailOpen && <label id={`contact-print-email-${activeSlip.id}`} className="grid min-w-0 gap-1 text-xs font-semibold text-muted-foreground sm:col-span-2">
-                Email per la stampa
-                <input aria-label="Email per la stampa" type="email" inputMode="email" autoComplete="off" maxLength={254}
-                  value={printEmail?.slipId === activeSlip.id ? printEmail.value : ""}
-                  onChange={(event) => setPrintEmail({ slipId: activeSlip.id, value: event.target.value })}
+              {emailOpen && <label id={`contact-email-${activeSlip.id}`} className="grid min-w-0 gap-1 text-xs font-semibold text-muted-foreground sm:col-span-2">
+                Email{linkedWorkContact ? " del contatto collegato" : ""}
+                <input aria-label="Indirizzo email" type="email" inputMode="email" autoComplete="email" maxLength={254}
+                  value={contactEmail}
+                  disabled={isReadOnly || (canAttachContact && existingContacts.length > 1 && !linkedWorkContact)}
+                  onChange={(event) => changeEmail(event.target.value)}
+                  onBlur={flushEmail}
                   placeholder="nome@esempio.it"
-                  className="h-10 min-w-0 rounded-lg border border-input bg-background px-3 text-base font-normal text-foreground sm:text-sm" />
-                <span className="font-normal">Compare solo nel PDF o nella stampa. Non viene salvata nella scheda.</span>
+                  className="h-10 min-w-0 rounded-lg border border-input bg-background px-3 text-sm font-normal text-foreground disabled:opacity-80" />
               </label>}
               {isContact && draftContact && <Button type="button" onClick={() => void saveContactSheet()} disabled={isReadOnly} className="min-h-11 sm:col-span-2">Salva contatto</Button>}
               {isContact && contactSaveMessage && <p role="status" className="text-xs text-muted-foreground sm:col-span-2">{contactSaveMessage}</p>}
